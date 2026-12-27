@@ -2707,4 +2707,15 @@ var en = map[string]string{
 	"全部条件同时满足时触发，现在就满足会马上触发。":             "Fires when all conditions hold, at once if they already do. ",
 	"全部条件同时满足时触发一次；有条件不再满足、之后又全部满足，才再触发。": "Fires once when all conditions hold, and again only after one stops holding and all hold again. ",
 	"用到了指标，只在这个品种的 %s 图打开时检查。":            "Uses an indicator, so it is checked only while this symbol's %s chart is open.",
+
+	// An alert on a line drawn: see alert_line.go.
+	"给这条线添加警报…":            "Add alert on this line…",
+	"价格穿过这条线时提醒":           "Alert when the price crosses this line",
+	"已删除的画线":               "a deleted line",
+	"画线已删除":                "Line deleted",
+	"等待图表":                 "Waiting for a chart",
+	"画线没到最新 K 线":           "Line has ended",
+	"画线没到最新 K 线，向右延长后才会触发": "Line has ended: extend it right to be alerted",
+	"现在 %s":                "Now %s",
+	"按这个品种 %s 图上的画线算，没开就按它开着的别的图；都没开时不检查。": "Follows the line on this symbol's %s chart, or on another open chart of it; not checked while none is open.",
 }

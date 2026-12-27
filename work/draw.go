@@ -1054,6 +1054,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 				}
 			}
 			a.drawDrawings(p, plot, dm, k)
+			a.drawLineBells(p, plot, dm, k)
 			if !retained {
 				a.drawDrawingInteraction(p, plot, dm, k, hx, hy, over)
 			}
