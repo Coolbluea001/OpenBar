@@ -225,7 +225,8 @@ func (a *application) searchGroups(f searchFilter) []hitGroup {
 // pills, the one picked dark. Picking one keeps the type the same weight, so
 // none of them moves.
 func (a *application) symbolFilters(t *ui.Theme, k palette, field ui.Element) {
-	ui.Row().Key("market-filters").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Wrap(true), mygostyle.Padding(2, 28, 12, 28), mygostyle.Gap(6)).Children(func() {
+	row := ui.Row().Key("market-filters").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Wrap(true), mygostyle.Padding(2, 28, 12, 28), mygostyle.Gap(6))
+	chips := func() {
 		category := func(key, label string) {
 			on := a.set.SearchKind == key
 			b := ui.ButtonBase().Key("category-"+key).Style(mygostyle.Height(34), mygostyle.Padding(0, 15, 0, 15), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(17), mygostyle.Cursor(mygostyle.CursorPointer)).
@@ -253,7 +254,13 @@ func (a *application) symbolFilters(t *ui.Theme, k palette, field ui.Element) {
 		for _, sec := range sections {
 			category(sec.key, sec.label)
 		}
-	})
+	}
+	if !a.phone {
+		row.Children(chips)
+		return
+	}
+	// One line that scrolls sideways: wrapped, the markets took half the screen.
+	row.Style(mygostyle.Wrap(false), mygostyle.Padding(2, 12, 10, 12), mygostyle.Overflow(mygostyle.ScrollX)).Children(chips)
 }
 
 // exchangeMenu is the symbol search's 交易所 ⌄ beside the field: the exchanges
@@ -481,7 +488,8 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 		}
 		// Large as TradingView's, and no title: the field says what it is.
 
-		panel.Style(mygostyle.Width(func() float32 { return min(860, size.Get().Width-48) })).Style(mygostyle.Height(func() float32 { return min(760, size.Get().Height-48) })).Style(mygostyle.Radius(18), mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(ring), mygostyle.Shadow(mygostyle.BoxShadow{Y: 16, Blur: 48, Color: shade})).Label(panelLabel)
+		a.dialogSize(panel, size, 860, 760, 18)
+		panel.Style(mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(ring), mygostyle.Shadow(mygostyle.BoxShadow{Y: 16, Blur: 48, Color: shade})).Label(panelLabel)
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
 			filters := modelValue(a, func() searchFilter { return a.filter("") })
 			var field ui.Element

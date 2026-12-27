@@ -216,22 +216,50 @@ func (a *application) settingsDialog(t *ui.Theme, k palette) {
 	dialogBase(&a.dialog, func(backdrop, panel ui.Element) {
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.45)))
 
-		panel.Style(s.Width(720), s.Height(wh), s.Radius(10), s.Background(k.bg), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: s.RGBA(0, 0, 0, 0.35)})).Label(lang.T("图表设置"))
+		panel.Style(s.Width(720), s.Height(wh), s.Radius(10))
+		if a.phone {
+			a.dialogSize(panel, c.Size(), 720, 680, 10)
+		}
+		panel.Style(s.Background(k.bg), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: s.RGBA(0, 0, 0, 0.35)})).Label(lang.T("图表设置"))
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			dialogHeader(t, k, "设置", "关闭设置", func() { a.closeSettings(false) })
-			ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Width(168), s.NoShrink(true), s.Height(s.Fill), s.Padding(4, 10, 0, 12), s.Gap(2)).Children(func() {
-					ui.DynamicOn(page.Get, func(int) {
-						for i, pg := range settingsPages {
-							a.pageButton(t, k, i, pg.label, pg.icon)
+			// A phone has the pages over what they set, not beside it.
+			body := ui.Row()
+			if a.phone {
+				body = ui.Column()
+			}
+			body.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+				if a.phone {
+					ui.DynamicOn(page.Get, func(i int) {
+						labels := make([]string, len(settingsPages))
+						for j, pg := range settingsPages {
+							labels[j] = pg.label
 						}
+						phoneChips(t, k, "set-pages", labels, i, func(j int) {
+							a.page = j
+							a.publishUI()
+						})
 					})
-				})
+				} else {
+					ui.Column().Style(s.Width(168), s.NoShrink(true), s.Height(s.Fill), s.Padding(4, 10, 0, 12), s.Gap(2)).Children(func() {
+						ui.DynamicOn(page.Get, func(int) {
+							for i, pg := range settingsPages {
+								a.pageButton(t, k, i, pg.label, pg.icon)
+							}
+						})
+					})
+				}
 				ui.DynamicOn(func() [2]int { return [2]int{page.Get(), revision.Get()} }, func(state [2]int) {
 					i := state[0]
 					pg := settingsPages[i]
-					ui.ScrollView().Key("settings-"+pg.label).Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Padding(0, 28, 24, 16)).Children(func() {
+					view := ui.ScrollView().Key("settings-"+pg.label).Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0))
+					pad := s.Padding(0, 28, 24, 16)
+					if a.phone {
+						view.Style(s.Width(s.Fill), s.MinHeight(0))
+						pad = s.Padding(0, 14, 24, 14)
+					}
+					view.Children(func() {
+						ui.Column().Style(s.Width(s.Fill), pad).Children(func() {
 							st := a.set.Chart
 							pg.build(a, t, chartPalette(t.Dark, &st))
 						})
@@ -298,7 +326,7 @@ const checkW = 24
 func row(name string, controls func()) {
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Text(lang.T(name)).Style(s.FontSize(13), s.Width(150), s.NoShrink(true))
-		ui.Row().Style(s.Grow(1), s.Gap(8), s.Align(s.Center)).Children(controls)
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(controls)
 	})
 }
 
@@ -341,7 +369,7 @@ func (a *application) dropdown(key string, opts []option, cur string, set func(s
 			a.publishUI()
 			a.cell.repaintData()
 		}
-	}).Key(key).Style(s.Width(240)).Label(lang.T(key))
+	}).Key(key).Style(s.Width(240), s.Shrink(1), s.MinWidth(0)).Label(lang.T(key))
 }
 
 // well follows the effective color, including inherited defaults.

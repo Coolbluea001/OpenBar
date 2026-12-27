@@ -1,0 +1,161 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func phoneApp(w, h float32) (*application, *ui.Tester) {
+	a := testApp()
+	a.mobile, a.set.DrawTools = true, false
+	tt := ui.NewTester(func() { a.render() }, w, h)
+	tt.Frame()
+	tt.Frame()
+	return a, tt
+}
+
+// The phone's shell is for a phone's screen: an iPad keeps the desktop's.
+func TestPhoneShellOnlyOnAPhone(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		w, h  float32
+		phone bool
+	}{
+		{"iPhone", 393, 759, true},
+		{"iPhone on its side", 734, 372, true},
+		{"iPad mini", 744, 1089, false},
+		{"iPad", 1210, 790, false},
+	} {
+		_, tt := phoneApp(c.w, c.h)
+		_, tabs := tt.Find("自选")
+		_, toolbar := tt.Find("自选列表的位置")
+		if tabs != c.phone || toolbar == c.phone {
+			t.Errorf("%s: phone tabs %v, desktop toolbar %v", c.name, tabs, toolbar)
+		}
+	}
+}
+
+func TestPhoneWatchlistPicksAMarketAndShowsItsChart(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	if err := tt.Click("自选"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	row, ok := tt.Find("ETH")
+	if !ok {
+		t.Fatal("no ETH row in the watchlist")
+	}
+	tt.ClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
+	tt.Frame()
+	if a.symbol != "ETHUSDT" || a.phoneWatch {
+		t.Fatalf("symbol %s, watchlist still up %v", a.symbol, a.phoneWatch)
+	}
+	// The market already shown, and one the search picks, show their chart too.
+	for name, pick := range map[string]func(){
+		"the row of the market shown": func() {
+			row, _ := tt.Find("ETH")
+			tt.ClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
+		},
+		"a search result": func() { a.choose("SOLUSDT") },
+	} {
+		a.showPhoneWatch(true)
+		tt.Frame()
+		pick()
+		tt.Frame()
+		if a.phoneWatch {
+			t.Errorf("%s: the watchlist is still up", name)
+		}
+	}
+}
+
+// A finger held still puts the crosshair up, which then follows a drag that
+// would have panned the chart, until a tap.
+func TestPhoneLongPressMovesTheCrosshair(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	drag := func() {
+		tt.FingerDown(ui.Point{X: 220, Y: 330})
+		tt.FingerMove(ui.Point{X: 160, Y: 320})
+		tt.FingerMove(ui.Point{X: 100, Y: 300})
+		tt.FingerUp(ui.Point{X: 100, Y: 300})
+		tt.Frame()
+	}
+	tt.FingerDown(ui.Point{X: 220, Y: 330})
+	tt.Advance(time.Second)
+	tt.FingerUp(ui.Point{X: 220, Y: 330})
+	tt.Frame()
+	offset, read := a.cells[0].view.offset, a.cells[0].hoveredBar.Peek()
+	drag()
+	if !a.cells[0].tracking || a.cells[0].view.offset != offset {
+		t.Fatalf("tracking %v, offset %v from %v: the drag panned", a.cells[0].tracking, a.cells[0].view.offset, offset)
+	}
+	if got := a.cells[0].hoveredBar.Peek(); got >= read {
+		t.Fatalf("legend reads bar %d, was %d: the crosshair did not follow the finger left", got, read)
+	}
+	tt.ClickAt(ui.Point{X: 200, Y: 300})
+	tt.Frame()
+	drag()
+	if a.cells[0].tracking || a.cells[0].view.offset == offset {
+		t.Fatalf("after a tap: tracking %v, offset %v: a drag should pan again", a.cells[0].tracking, a.cells[0].view.offset)
+	}
+	// Leaving the chart puts the crosshair away.
+	tt.FingerDown(ui.Point{X: 220, Y: 330})
+	tt.Advance(time.Second)
+	tt.FingerUp(ui.Point{X: 220, Y: 330})
+	a.showPhoneWatch(true)
+	tt.Frame()
+	if a.cells[0].tracking {
+		t.Error("the crosshair stayed up behind the watchlist")
+	}
+}
+
+// Every dialog a phone can open has its close button on the screen, clear of
+// the status bar.
+func TestPhoneDialogsFitTheScreen(t *testing.T) {
+	for _, d := range []struct {
+		close string
+		open  func(*application)
+	}{
+		{"关闭搜索", func(a *application) { a.openSymSearch("") }},
+		{"关闭指标列表", func(a *application) { a.indList = true; a.publishUI() }},
+		{"关闭设置", func(a *application) { a.openSettings() }},
+		{"关闭指标设置", func(a *application) {
+			k, _ := kindOf("ma")
+			a.chooseKind(k)
+			a.indList = false
+			a.openIndicator(a.indicators[len(a.indicators)-1].ID)
+		}},
+	} {
+		a, tt := phoneApp(393, 852)
+		tt.SetInsets(59, 0, 34, 0) // a status bar and a home indicator
+		d.open(a)
+		tt.Frame()
+		tt.Frame()
+		r, ok := tt.Find(d.close)
+		if !ok || r.X < 0 || r.X+r.W > 393 || r.Y < 59 {
+			t.Errorf("%s: at %+v, found %v", d.close, r, ok)
+		}
+	}
+}
+
+// A window that reaches a phone's size after its first frame, as an app
+// starting on one or narrowed beside another does, has none of the desktop's
+// floating tools left over the chart.
+func TestPhoneSizeArrivingLate(t *testing.T) {
+	for _, first := range []ui.Point{{X: 0, Y: 0}, {X: 1210, Y: 790}} {
+		a := testApp()
+		a.mobile, a.set.DrawTools = true, false
+		tt := ui.NewTester(func() { a.render() }, first.X, first.Y)
+		tt.Frame()
+		tt.Resize(393, 852)
+		tt.Frame()
+		tt.Frame()
+		if r, ok := tt.Find("常用工具栏"); ok {
+			t.Errorf("from %vx%v: the floating drawing tools are over the chart at %+v", first.X, first.Y, r)
+		}
+		if _, ok := tt.Find("自选"); !ok {
+			t.Errorf("from %vx%v: no phone tabs", first.X, first.Y)
+		}
+	}
+}

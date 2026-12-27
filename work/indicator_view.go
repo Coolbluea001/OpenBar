@@ -42,9 +42,20 @@ func (a *application) legendReadout(read func(int) []ui.Span) ui.Element {
 		cl.dataRevision.Get()
 		i := cl.hoveredBar.Get()
 		a.on(cl, func() { out = read(i) })
+		if a.phone { // wrapped, a name stays with its value
+			for j, sp := range out {
+				if name, ok := strings.CutSuffix(sp.Text, " "); ok && !strings.HasSuffix(name, " ") {
+					out[j].Text = name + "\u00a0"
+				}
+			}
+		}
 		return
 	}, nil)
-	size := ui.Current().ShapeRichText(spans.Peek(), mygostyle.Attr{}, 0)
+	wrap := float32(0) // one line, but a phone's chart is narrower than the values
+	if a.phone {
+		wrap = max(cl.chartEl.Size().Peek().Width-axisW-18, 0)
+	}
+	size := ui.Current().ShapeRichText(spans.Peek(), mygostyle.Attr{}, wrap)
 	line := ui.Box().Style(mygostyle.Width(float32(math.Ceil(float64(size.Width)))+1), mygostyle.Height(max(size.Height, 16))).PassThrough(true)
 	line.Label(func() string {
 		var text strings.Builder
@@ -52,7 +63,7 @@ func (a *application) legendReadout(read func(int) []ui.Span) ui.Element {
 			text.WriteString(span.Text)
 		}
 		return text.String()
-	}).Draw(func(p *ui.Painter, r ui.Rect) { p.RichText(r.X, r.Y, 0, spans.Peek()...) })
+	}).Draw(func(p *ui.Painter, r ui.Rect) { p.RichText(r.X, r.Y, wrap, spans.Peek()...) })
 	ui.WatchFunc(spans.Get, func(_, _ []ui.Span) { line.Repaint() }, nil)
 	return line
 }
@@ -117,7 +128,7 @@ func (a *application) indicatorsButton(t *ui.Theme, k palette) {
 		}
 	})
 	b.OnClick(func() {
-		a.indList, a.indFocus, a.indQuery = true, true, ""
+		a.indList, a.indFocus, a.indQuery = true, !a.phone, "" // a phone's keyboard would cover half the list
 		a.publishUI()
 	})
 }
@@ -144,7 +155,7 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 			}
 		})
 		legend.Children(func() {
-			if len(title) > 0 {
+			if len(title) > 0 && !a.phone { // a phone's header names the market
 				ui.Row().Style(mygostyle.Gap(6), mygostyle.Margin(0, 0, 2, 4), mygostyle.Align(mygostyle.Center)).PassThrough(true).Children(func() {
 					if a.set.Chart.Logo {
 						a.symIcon(a.symbol, 20).PassThrough(true)
@@ -395,7 +406,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 					a.save()
 				})
 			}
-			if a.canAlertIndicator(kind) {
+			if a.canAlertIndicator(kind) && !a.phone {
 				legendButton(t, k, fmt.Sprintf("ind-alert-%d", id), "添加指标警报", bellIcon).OnClick(func() {
 					a.on(owner, func() { a.openIndicatorAlert(id) })
 				})
@@ -790,7 +801,8 @@ func (a *application) indicatorsDialog(t *ui.Theme, k palette) {
 			ring, shade = mygostyle.RGBA(255, 255, 255, 0.07), mygostyle.RGBA(0, 0, 0, 0.55)
 		}
 
-		panel.Style(mygostyle.Width(func() float32 { return min(860, size.Get().Width-48) })).Style(mygostyle.Height(func() float32 { return min(680, size.Get().Height-48) })).Style(mygostyle.Radius(18), mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(ring), mygostyle.Shadow(mygostyle.BoxShadow{Y: 16, Blur: 48, Color: shade})).Label(lang.T("添加指标"))
+		a.dialogSize(panel, size, 860, 680, 18)
+		panel.Style(mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(ring), mygostyle.Shadow(mygostyle.BoxShadow{Y: 16, Blur: 48, Color: shade})).Label(lang.T("添加指标"))
 		query := modelValue(a, func() string { return a.indQuery })
 		page := modelValue(a, func() string { return a.indPage })
 		selected := modelValue(a, func() int { return a.indIdx })
@@ -859,6 +871,17 @@ func (a *application) indicatorsDialog(t *ui.Theme, k palette) {
 					}
 				}
 				a.indIdx = min(a.indIdx, max(0, len(hits)-1))
+				if a.phone {
+					pages := append([]string{indPageFav, indPageMine, indPageTpl, indPageAll}, categories[1:]...)
+					phoneChips(t, k, "ind-pages", pages, slices.Index(pages, a.indPage), func(i int) {
+						a.indPage, a.indQuery = pages[i], ""
+						a.publishUI()
+					})
+					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Padding(0, 4)).Children(func() {
+						a.indPane(t, k, hits, searching)
+					})
+					return
+				}
 				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
 					ui.ScrollView().Key("ind-nav").Style(mygostyle.Width(220), mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true)).Children(func() {
 						ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4, 8, 16, 20)).Children(func() {
@@ -955,8 +978,12 @@ func (a *application) indPane(t *ui.Theme, k palette, hits []*indKind, searching
 		if mine {
 			head("脚本名称", 0).Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
 		} else {
-			head("名称", indNameW)
-			head("说明", 0).Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+			if a.phone {
+				head("名称", 0).Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+			} else {
+				head("名称", indNameW)
+				head("说明", 0).Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+			}
 		}
 		if mixed {
 			head("分类", indCatW)
@@ -1073,7 +1100,11 @@ func (a *application) kindRow(t *ui.Theme, k palette, kind *indKind, selected, m
 				name.Style(mygostyle.TextColor(t.TextMuted.Alpha(0.6)))
 				desc, descInk = desc+" · "+hint, t.TextMuted.Alpha(0.6)
 			}
-			ui.Text(desc).Style(mygostyle.FontSize(14), mygostyle.TextColor(descInk), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
+			if a.phone {
+				name.Style(mygostyle.Grow(1), mygostyle.Shrink(1), mygostyle.MinWidth(0))
+			} else {
+				ui.Text(desc).Style(mygostyle.FontSize(14), mygostyle.TextColor(descInk), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
+			}
 		}
 		if mixed {
 			ui.Text(lang.T(cmp.Or(map[string]string{"自定义": indPageMine}[kind.category], kind.category))).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.TextMuted), mygostyle.Width(indCatW), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
@@ -1190,6 +1221,9 @@ func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 		}
 
 		panel.Style(mygostyle.Width(540), mygostyle.MaxHeight(height), mygostyle.Radius(10), mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Shadow(mygostyle.BoxShadow{Y: 12, Blur: 40, Color: mygostyle.RGBA(0, 0, 0, 0.35)})).Label(lang.F("%s 设置", kind.short))
+		if a.phone {
+			panel.Style(mygostyle.Width(func() float32 { return size.Get().Width - 16 }))
+		}
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
 			dialogHeader(t, k, kind.short+" · "+lang.T(kind.name), "关闭指标设置", func() { a.closeIndicator(false) })
 			shown := make([]string, len(indTabs))
@@ -1249,7 +1283,7 @@ func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 					reset.Update(func(rev int) int { return rev + 1 })
 					a.cell.repaintData()
 				})
-				if a.canAlertIndicator(kind) {
+				if a.canAlertIndicator(kind) && !a.phone {
 					ui.Button(lang.T("添加警报")).OnClick(func() {
 						indID := ind.ID
 						a.closeIndicator(true)

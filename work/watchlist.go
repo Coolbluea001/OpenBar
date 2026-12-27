@@ -823,7 +823,7 @@ func (a *application) watchBar(t *ui.Theme, k palette) {
 			a.openSymSearch("")
 		})
 		barButton("watch-columns", lang.T("自选列表的列"), lang.T("选择显示的列"), columnsIcon).Menu(a.watchColsMenu)
-		if a.set.Chart.Watchlist == "" { // the band's sits on its top edge
+		if a.set.Chart.Watchlist == "" && !a.phone { // the band's sits on its top edge
 			barButton("watch-fold", lang.T("折叠自选列表"), lang.T("折叠自选列表"), chevronIcon).OnClick(func() { a.foldWatch(true) })
 		}
 	})
