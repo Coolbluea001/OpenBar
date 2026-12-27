@@ -2,7 +2,7 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
-	"MCP 客户端可读取图表、行情和 Pine 脚本，也能查询并使用界面的全部绘图工具、读取画线。先启用本地 API，再复制下面的命令到终端运行。": "MCP clients can read charts, market data, and Pine scripts. They can also discover and use every UI drawing tool and list drawings. Enable the local API, then copy the command below into a terminal.",
+	"HTTP 和 MCP 提供相同的图表、行情、Pine 脚本和绘图操作，可查询并使用界面的全部绘图工具。HTTP 通过 /api/tools 查询工具，MCP 使用下面的连接命令。": "HTTP and MCP provide the same chart, market data, Pine script, and drawing operations. Both can discover and use every UI drawing tool. HTTP lists tools at /api/tools; MCP uses the connection command below.",
 	"切换所有 A 股图表的 K 线和报价数据源":                         "Switch the candle and quote source for every A-share chart",
 	"分钟、小时和指数不复权；通达信仅提供不复权数据":                       "Intraday candles and indices are unadjusted. TDX only provides unadjusted data",
 	"复权仅影响图表；报价、涨跌幅和交易价格仍使用不复权行情。切换复权后，已有画线不会自动换算。": "Adjustment only affects charts. Quotes, market changes and trading prices remain unadjusted. Existing drawings are not converted when adjustment changes.",
