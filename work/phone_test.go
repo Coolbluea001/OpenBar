@@ -1,7 +1,9 @@
 package main
 
 import (
+	"math"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -306,5 +308,123 @@ func TestPhoneTradingPagesFit(t *testing.T) {
 				t.Errorf("%s, %s: at %+v, found %v", name, label, r, ok)
 			}
 		}
+	}
+}
+
+// onScreen fails for each of labels missing from a phone's screen w wide,
+// past a side of it, or shorter than a finger.
+func onScreen(t *testing.T, tt *ui.Tester, w float32, labels ...string) {
+	t.Helper()
+	for _, label := range labels {
+		if r, ok := tt.Find(label); !ok || r.X < 0 || r.X+r.W > w || r.H < 36 {
+			t.Errorf("%s: at %+v, found %v, on a screen %v wide", label, r, ok, w)
+		}
+	}
+}
+
+func TestPhoneAlertFormFitsAndCreates(t *testing.T) {
+	a, tt := phoneApp(393, 1400) // tall, the whole page in sight
+	a.openAlerts(0)
+	tt.Frame()
+	tt.Frame()
+	onScreen(t, tt, 393, "关闭警报", "过期时间", "系统通知", "创建警报")
+	if !tt.HasText("切到后台或锁屏后不会提醒") || !tt.HasText("系统通知") || tt.HasText("桌面通知") {
+		t.Error("a phone's form should say its app only watches while open, and post the system's notification")
+	}
+	a.addAlertAnd()
+	a.publishUI()
+	tt.Frame()
+	if err := tt.Click("Webhook"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	onScreen(t, tt, 393, "条件 2 的监控对象", "条件 2 的数值", "删除条件", "Webhook 地址", "创建警报")
+	a.removeAlertAnd(0)
+	a.publishUI()
+	tt.Frame()
+	if err := tt.Click("Webhook"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("创建警报"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(a.set.Alerts) != 1 {
+		t.Fatalf("alerts %v", a.set.Alerts)
+	}
+	onScreen(t, tt, 393, "编辑这个警报", "暂停这个警报", "删除警报")
+}
+
+// A phone has no pointer for the desktop's ⊕: it shows by the crosshair a
+// long press puts up.
+func TestPhoneLongPressAddsAnAlertAtThePrice(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	const add = "在这个价格添加警报"
+	if _, ok := tt.Find(add); ok {
+		t.Fatal("the ⊕ shows with no crosshair up")
+	}
+	tt.FingerDown(ui.Point{X: 220, Y: 250})
+	tt.Advance(time.Second)
+	tt.FingerUp(ui.Point{X: 220, Y: 250})
+	tt.Frame()
+	onScreen(t, tt, 393, add)
+	button, _ := tt.Find(add)
+	chart := a.cells[0].chartEl.Bounds()
+	want := a.cells[0].shown.at(button.Y+button.H/2-chart.Y, a.cells[0].axis)
+	if err := tt.Click(add); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got, ok := alertNumber(a.af.price); !a.alertsOpen || !ok || math.Abs(got-want) > 1 {
+		t.Fatalf("open %v, the form's price %q, the crosshair's %.2f", a.alertsOpen, a.af.price, want)
+	}
+	if a.cells[0].tracking {
+		t.Error("the crosshair stayed up behind the form")
+	}
+}
+
+func TestPhoneIndicatorAlertEntries(t *testing.T) {
+	for _, entry := range []string{"添加指标警报", "添加警报"} { // the legend's bell, the settings' button
+		a, tt := phoneApp(393, 759)
+		k, _ := kindOf("rsi")
+		a.chooseKind(k)
+		if entry == "添加警报" {
+			a.openIndicator(a.indicators[len(a.indicators)-1].ID)
+		}
+		a.publishUI()
+		tt.Frame()
+		tt.Frame()
+		if entry == "添加警报" {
+			onScreen(t, tt, 393, entry, "取消", "确认")
+		} else { // a tap on the legend's row holds its buttons out
+			row, _ := tt.Find("RSI 14")
+			p := ui.Point{X: row.X + 10, Y: row.Y + row.H/2}
+			tt.FingerDown(p)
+			tt.FingerUp(p)
+			tt.Frame()
+			onScreen(t, tt, 393, entry, "指标设置", "删除指标")
+		}
+		if err := tt.Click(entry); err != nil {
+			t.Errorf("%s: %v", entry, err)
+			continue
+		}
+		tt.Frame()
+		if !a.alertsOpen || !strings.HasPrefix(a.af.target, "plot:") {
+			t.Errorf("%s: open %v, watching %q", entry, a.alertsOpen, a.af.target)
+		}
+	}
+}
+
+func TestPhoneWatchlistShowsAnAlertFiring(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	a.showPhoneWatch(true)
+	a.addAlert(priceAlert{Symbol: "ETHUSDT", Price: 10, Cond: "cross", Once: true})
+	a.notices = nil
+	a.checkAlerts("ETHUSDT", 9)
+	a.checkAlerts("ETHUSDT", 11)
+	tt.Frame()
+	if !tt.HasText("警报触发") {
+		t.Error("the alert fired with nothing on the screen to say so")
 	}
 }

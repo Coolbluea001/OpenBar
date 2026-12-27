@@ -150,6 +150,11 @@ func (a *application) phoneWatchPage(t *ui.Theme, k palette) {
 	ui.Column().Key("phone-watch").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Background(k.bg)).Children(func() {
 		a.watchBar(t, k)
 		a.watchTable(t, k, func() float32 { return float32(math.Floor(float64(a.winW))) }, false)
+		// The chart is not up to tell of an alert firing. noticeBar keeps
+		// right of it clear for a price axis, which there is none of here.
+		ui.Box().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Left(0), mygostyle.Right(-axisW)).PassThrough(true).Children(func() {
+			a.noticeRegion(t, k)
+		})
 	})
 }
 
@@ -203,6 +208,37 @@ func (a *application) dialogSize(panel ui.Element, size ui.Reader[ui.Size], w, h
 		}))
 	}
 	panel.Style(mygostyle.Width(func() float32 { return side(w, size.Get().Width) }), mygostyle.Height(func() float32 { return side(h, size.Get().Height) }), mygostyle.Radius(radius))
+}
+
+// phoneDialogHeader is dialogHeader for a dialog covering a phone: its close
+// button a finger's size, and nothing to drag it by.
+func phoneDialogHeader(t *ui.Theme, k palette, title, closeLabel string, close func()) {
+	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(phoneHeadH), mygostyle.NoShrink(true), mygostyle.Padding(0, 6, 0, 16), mygostyle.Align(mygostyle.Center)).Children(func() {
+		ui.Text(lang.T(title)).Style(mygostyle.FontSize(18), mygostyle.FontWeight(600), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
+		x := ui.ButtonBase().Key(closeLabel).Style(mygostyle.Width(phoneRowH), mygostyle.Height(phoneRowH), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6)).Label(lang.T(closeLabel))
+		x.Children(func() {
+			ui.Icon(clearIcon).Style(mygostyle.Width(16), mygostyle.Height(16), mygostyle.TextColor(t.TextMuted))
+		}).OnClick(close)
+	})
+}
+
+// phoneSegments is tradeSegments a finger's size, the choices sharing the
+// width given.
+func phoneSegments(t *ui.Theme, k palette, key string, opts []tradeOption, cur string, choose func(string)) {
+	ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Padding(2), mygostyle.Gap(2), mygostyle.Radius(8), mygostyle.Background(k.field)).Children(func() {
+		for _, o := range opts {
+			b := ui.ButtonBase().Key(key+"-"+o.id).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(36), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6)).Label(o.label).AccessSelected(o.id == cur)
+			ink, weight := t.TextMuted, mygostyle.Weight(500)
+			if o.id == cur {
+				b.Style(mygostyle.Background(k.bg), mygostyle.Shadow(mygostyle.BoxShadow{Y: 1, Blur: 2, Color: mygostyle.RGBA(0, 0, 0, 0.12)}))
+				ink, weight = t.Text, 600
+			}
+			b.Children(func() {
+				ui.Text(o.label).Style(mygostyle.FontSize(13), mygostyle.FontWeight(weight), mygostyle.TextColor(ink), mygostyle.SingleLine(true))
+			})
+			b.OnClick(func() { choose(o.id) })
+		}
+	})
 }
 
 // phoneChips is a phone's stand-in for a dialog's sidebar: its pages in a

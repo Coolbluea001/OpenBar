@@ -709,13 +709,18 @@ func (a *application) chartArea(t *ui.Theme, k palette) {
 		if !a.phone {
 			ui.Dynamic(func() { fav.Get(); area.Size().Get(); a.area = area.Bounds(); a.favBar(t, k) })
 		}
-		type notifications struct {
-			rows      [3]notice
-			saveError string
-		}
-		notes := modelValue(a, func() notifications { n := notifications{saveError: a.saveErr}; copy(n.rows[:], a.notices); return n })
-		ui.DynamicOn(notes.Get, func(notifications) { a.noticeBar(t, k) })
+		a.noticeRegion(t, k)
 	})
+}
+
+// noticeRegion is the notices, built again as they change.
+func (a *application) noticeRegion(t *ui.Theme, k palette) {
+	type notifications struct {
+		rows      [3]notice
+		saveError string
+	}
+	notes := modelValue(a, func() notifications { n := notifications{saveError: a.saveErr}; copy(n.rows[:], a.notices); return n })
+	ui.DynamicOn(notes.Get, func(notifications) { a.noticeBar(t, k) })
 }
 
 // cellBox is a chart of the layout, in its box: the chart drawn by
@@ -1055,7 +1060,9 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				return selection{cl.sel, cl.creating != nil, a.set.HideDrawings, d != nil && d.Locked}
 			})
 			ui.DynamicOn(sel.Get, func(selection) { a.on(cl, func() { a.drawingBar(t, k) }) })
-			if !a.phone {
+			if a.phone {
+				movePlus = a.phonePlusButton(k)
+			} else {
 				movePlus = a.plusButton(k)
 			}
 			type transport struct {
