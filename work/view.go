@@ -877,6 +877,11 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		// which the finger then moves without panning, until a tap.
 		box.OnLongPress(func() {
 			cl.tracking, over = true, true
+			a.on(cl, func() {
+				if a.replay.picking {
+					a.markPick(hx)
+				}
+			})
 			refreshPointer()
 			box.Repaint()
 		})
@@ -907,6 +912,11 @@ func (a *application) chart(t *ui.Theme, k palette) {
 					cl.tracking, over = false, false
 				}
 			}
+			a.on(cl, func() {
+				if a.replay.picking { // the cut goes where the crosshair does
+					a.markPick(hx)
+				}
+			})
 			refreshPointer()
 			box.Repaint()
 			return
@@ -1065,22 +1075,10 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			} else {
 				movePlus = a.plusButton(k)
 			}
-			type transport struct {
-				active, playing, picking, stepping, atStart, atEnd bool
-				step                                               string
-				speed                                              float64
-				lead                                               *cell
-			}
-			replay := modelValue(a, func() transport {
-				r := &cl.replay
-				if r.lead != nil { // its bar's buttons are of the replay it follows
-					r = &r.lead.replay
-				}
-				return transport{r.active, r.playing, r.picking, r.stepping || r.restoring(), r.active && r.atStart(), r.active && r.atEnd(), r.step, a.replayRate(), cl.replay.lead}
-			})
+			replay := modelValue(a, func() replayTransport { return a.replayTransport(cl) })
 			ui.Dynamic(func() {
 				r := replay.Get()
-				if r.active || r.picking {
+				if (r.active || r.picking) && !a.phone { // a phone's is under the charts
 					w := box.Size().Get().Width - axisW
 					a.on(cl, func() { a.replayBar(t, k, w) })
 				}
@@ -1427,9 +1425,9 @@ func (a *application) chartInput(ev ui.PointerEvent) bool {
 	onAxis := ev.X > a.plotW
 	corner := onAxis && ev.Y >= a.boxH-timeH // under the price axes, the auto switch's
 	paneAxis := onAxis && !inMain && !corner
-	// Picking the bar to replay from: a click anywhere over the bars.
-	if a.replay.picking && ev.Kind == ui.PointerPress && ev.Button == 0 && !onAxis && ev.Y < a.boxH-timeH {
-		a.cutAt(a.rawBarIndex(a.hoverBar(ev.X, ev.Y, true)))
+	// Picking the bar to replay from: anywhere over the bars.
+	picking := a.replay.picking && !onAxis
+	if picking && ev.Y < a.boxH-timeH && a.pickInput(ev) {
 		return true
 	}
 	if a.paperInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis) {
@@ -1441,8 +1439,8 @@ func (a *application) chartInput(ev ui.PointerEvent) bool {
 		if ev.Button != 0 || corner || paneAxis {
 			return false
 		}
-		a.glide = glide{} // the chart taken in hand stops
-		if ev.Clicks >= 2 {
+		a.glide = glide{}               // the chart taken in hand stops
+		if ev.Clicks >= 2 && !picking { // a phone's taps while picking only mark
 			switch {
 			case onAxis:
 				a.scale = prices{}

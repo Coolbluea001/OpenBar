@@ -1550,6 +1550,8 @@ var en = map[string]string{
 	"弹出提示":         "Toast",
 	"桌面通知":         "Desktop",
 	"在这个价格添加警报":    "Add an alert at this price",
+	"点一下 K 线选起点":   "Tap the start bar",
+	"开始回放":         "Start replay",
 	"系统通知":         "Notification",
 	"OpenBar 只在打开时盯价：切到后台或锁屏后不会提醒。": "OpenBar watches prices only while open: no alerts from the background or a locked phone.",
 	"还没有警报。长按图表后点 ⊕，或在上面填好价格创建一个":   "No alerts yet. Long-press the chart and tap ⊕, or fill in a price above.",

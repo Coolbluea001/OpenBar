@@ -36,6 +36,7 @@ func (a *application) phoneShell(sk skin, chart func()) {
 		}
 		sk.region(func(t *ui.Theme, k palette) { a.phoneHeader(t, k, s.wide) })
 		chart()
+		sk.region(a.phoneReplayBar)
 		switch {
 		case s.draw:
 			sk.region(a.phoneDrawRow)

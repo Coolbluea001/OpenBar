@@ -1546,7 +1546,7 @@ func (a *application) phonePlusButton(k palette) func(float32, float32, bool) {
 		})
 	})
 	return func(hx, hy float32, over bool) {
-		inside := cl.tracking && over && hx >= 0 && hx < cl.plotW && hy >= 0 && hy < cl.plotH && cl.shown.hi > cl.shown.lo
+		inside := cl.tracking && !cl.replay.picking && over && hx >= 0 && hx < cl.plotW && hy >= 0 && hy < cl.plotH && cl.shown.hi > cl.shown.lo
 		shown.Set(inside)
 		if inside {
 			at = hy

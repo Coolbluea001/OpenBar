@@ -428,3 +428,130 @@ func TestPhoneWatchlistShowsAnAlertFiring(t *testing.T) {
 		t.Error("the alert fired with nothing on the screen to say so")
 	}
 }
+
+// A finger has no hover to preview the cut with, so a tap only marks the bar
+// and the replay's bar starts there; a drag still pans, to older bars.
+func TestPhoneReplayMarksABarThenStarts(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	a.startPicking()
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
+	onScreen(t, tt, 393, "取消选择回放起点", "开始回放")
+	cl := a.cells[0]
+	offset := cl.view.offset
+	tt.FingerDown(ui.Point{X: 100, Y: 300})
+	tt.FingerMove(ui.Point{X: 160, Y: 300})
+	tt.FingerMove(ui.Point{X: 220, Y: 300})
+	tt.FingerUp(ui.Point{X: 220, Y: 300})
+	tt.Frame()
+	if cl.view.offset == offset || cl.replay.pickAt != 0 || cl.replay.active {
+		t.Fatalf("after a drag: offset %v from %v, marked %d, replaying %v", cl.view.offset, offset, cl.replay.pickAt, cl.replay.active)
+	}
+	p := ui.Point{X: 160, Y: 300}
+	tt.FingerDown(p)
+	tt.FingerUp(p)
+	tt.Frame()
+	i, ok := cl.replay.pickedBar(cl.bars)
+	if !ok || !cl.replay.picking || cl.replay.active {
+		t.Fatalf("after a tap: marked %v, picking %v, replaying %v", ok, cl.replay.picking, cl.replay.active)
+	}
+	if x := cl.chartEl.Bounds().X + cl.view.x(i, cl.plotW, len(cl.bars)); x < p.X-cl.view.spacing || x > p.X+cl.view.spacing {
+		t.Errorf("tapped at %v, marked the bar at %v", p.X, x)
+	}
+	if err := tt.Click("开始回放"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !cl.replay.active || cl.replay.cut != i {
+		t.Fatalf("replaying %v, cut at %d, marked %d", cl.replay.active, cl.replay.cut, i)
+	}
+}
+
+// Held still while picking, the finger takes the cut with it, as it does the
+// crosshair, and the chart stays.
+func TestPhoneReplayLongPressDragsTheCut(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	a.startPicking()
+	a.publishUI()
+	tt.Frame()
+	cl := a.cells[0]
+	tt.FingerDown(ui.Point{X: 220, Y: 300})
+	tt.Advance(time.Second)
+	tt.FingerUp(ui.Point{X: 220, Y: 300})
+	tt.Frame()
+	marked, offset := cl.replay.pickAt, cl.view.offset
+	if _, ok := tt.Find("在这个价格添加警报"); ok {
+		t.Error("the alerts' ⊕ shows while picking")
+	}
+	tt.FingerDown(ui.Point{X: 220, Y: 300})
+	tt.FingerMove(ui.Point{X: 160, Y: 300})
+	tt.FingerMove(ui.Point{X: 100, Y: 300})
+	tt.FingerUp(ui.Point{X: 100, Y: 300})
+	tt.Frame()
+	if marked == 0 || cl.replay.pickAt >= marked || cl.view.offset != offset || cl.replay.active {
+		t.Fatalf("marked %d then %d, offset %v from %v, replaying %v", marked, cl.replay.pickAt, cl.view.offset, offset, cl.replay.active)
+	}
+}
+
+func TestPhoneReplayControlsAndReportFit(t *testing.T) {
+	for _, size := range []ui.Point{{X: 393, Y: 759}, {X: 734, Y: 372}} { // upright, on its side
+		a, tt := phoneApp(size.X, size.Y)
+		a.cutAt(500)
+		a.publishUI()
+		tt.Frame()
+		tt.Frame()
+		onScreen(t, tt, size.X, "切到此处", "退一步", "播放", "步进", "回放速度", "步进周期", "退出回放", "买入", "卖出", "全部平仓", "回放统计")
+		if err := tt.Click("播放"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(1500 * time.Millisecond) // a bar a second
+		if a.replay.cut != 501 {
+			t.Fatalf("played to %d", a.replay.cut)
+		}
+		if err := tt.Click("暂停"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.Click("退一步"); err != nil {
+			t.Fatal(err)
+		}
+		if a.replay.cut != 500 {
+			t.Fatalf("stepped back to %d", a.replay.cut)
+		}
+		tt.Frame()
+		if err := tt.Click("买入"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if err := tt.Click("步进"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if err := tt.Click("全部平仓"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.replay.cut != 501 || len(a.replay.sim.Trades) != 1 {
+			t.Fatalf("cut %d, trades %v", a.replay.cut, a.replay.sim.Trades)
+		}
+		if err := tt.Click("回放统计"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		onScreen(t, tt, size.X, "关闭交易统计", "重置模拟账户")
+		if tt.HasText("导出 Excel") {
+			t.Error("a phone cannot reach the file an export writes")
+		}
+		if size.Y < 759 {
+			continue // the trades are below the fold
+		}
+		tr := a.replay.sim.Trades[0]
+		for _, text := range []string{formatSignedUSD(tr.PnL), pctText(tr.ReturnPct, 2)} {
+			r, ok := tt.Find(text)
+			if !ok || r.X < 0 || r.X+r.W > size.X {
+				t.Errorf("the trade's %q: at %+v, found %v", text, r, ok)
+			}
+		}
+	}
+}
