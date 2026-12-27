@@ -37,6 +37,7 @@ type apiDrawingFilter struct {
 	PaneID *int64 `json:"paneId,omitempty"`
 	Offset int    `json:"offset,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
+	Detail bool   `json:"detail,omitempty"`
 }
 
 type apiDrawingOperation struct {
@@ -135,12 +136,22 @@ func (a *application) resolveDrawingPane(kind, pane string, id int64) (paneRef, 
 	return paneRef{Kind: match.Kind, ID: match.ID}, nil
 }
 
-func (a *application) drawingWithContext(d drawing) apiDrawing {
+// drawingWithContext is d as the API gives it. The VWAP at every bar and a
+// volume profile's bins, which run to hundreds of KB, come with detail only.
+func (a *application) drawingWithContext(d drawing, detail bool) apiDrawing {
 	out := canonicalDrawing(d)
 	out.EffectiveVisible = !a.set.HideDrawings && a.visible(&d)
 	out.EffectiveLocked = a.drawingLocked(&d)
 	out.Selected = a.sel == d.ID && out.EffectiveVisible
 	out.Metrics = a.apiDrawingMetrics(&d)
+	if m := out.Metrics; m != nil && !detail {
+		if m.AnchoredVWAP != nil {
+			m.AnchoredVWAP.Series = nil
+		}
+		if m.VolumeProfile != nil {
+			m.VolumeProfile.Bins = nil
+		}
+	}
 	return out
 }
 
@@ -184,7 +195,7 @@ func (a *application) apiListDrawingsFiltered(ctx context.Context, filter apiDra
 				if out.Total <= filter.Offset || filter.Limit > 0 && len(out.Drawings) >= filter.Limit {
 					continue
 				}
-				out.Drawings = append(out.Drawings, a.drawingWithContext(d))
+				out.Drawings = append(out.Drawings, a.drawingWithContext(d, filter.Detail))
 			}
 		})
 	})
@@ -207,6 +218,12 @@ func drawingFilterFromQuery(query url.Values) (apiDrawingFilter, error) {
 				return filter, fmt.Errorf("%s must be an integer", key)
 			}
 			fields[key] = n
+		case "detail":
+			b, err := strconv.ParseBool(values[0])
+			if err != nil {
+				return filter, fmt.Errorf("%s must be true or false", key)
+			}
+			fields[key] = b
 		default:
 			return filter, fmt.Errorf("unknown drawing filter: %s", key)
 		}
@@ -470,7 +487,7 @@ func (a *application) performDrawingOperation(operation string, req apiDrawingOp
 	out.ID = req.ID
 	if req.ID != 0 && operation != "delete" {
 		if d := a.drawingByID(req.ID); d != nil {
-			value := a.drawingWithContext(*d)
+			value := a.drawingWithContext(*d, false)
 			out.Drawing = &value
 		}
 	}
@@ -489,7 +506,7 @@ func (a *application) handleDrawingOperation(w http.ResponseWriter, r *http.Requ
 	var raw []byte
 	if operation == "delete" && r.URL.Query().Get("id") != "" {
 		filter, err := drawingFilterFromQuery(r.URL.Query())
-		if err != nil || filter.Kind != "" || filter.PaneID != nil || filter.Offset != 0 || filter.Limit != 0 {
+		if err != nil || filter.Kind != "" || filter.PaneID != nil || filter.Offset != 0 || filter.Limit != 0 || filter.Detail {
 			writeAPIError(w, http.StatusBadRequest, "delete query accepts id, symbol and chartId")
 			return
 		}

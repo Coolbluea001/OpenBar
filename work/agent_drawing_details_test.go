@@ -308,7 +308,7 @@ func TestDrawingDetailsStyleSchemaSemantics(t *testing.T) {
 	for _, field := range drawingStyleFields() {
 		key := lowerDrawingKey(field.Name)
 		s := props[key].(map[string]any)
-		if s["description"] == "" || s["description"] == nil || s["applicableKinds"] == nil {
+		if s["description"] == "" || s["description"] == nil {
 			t.Errorf("missing semantics for %s: %v", key, s)
 		}
 	}
@@ -326,36 +326,31 @@ func TestDrawingDetailsStyleSchemaSemantics(t *testing.T) {
 		}
 	}
 	for _, tool := range drawTools {
-		s := drawingToolStyleSchema(tool.kind)["properties"].(map[string]any)
-		if _, ok := s["color"]; !ok {
+		fields := drawingToolStyleFields(tool.kind)
+		if !slices.Contains(fields, "color") {
 			t.Errorf("%s has no color", tool.kind)
 		}
-		for key := range s {
-			if _, ok := props[key]; !ok {
-				t.Errorf("%s offers unknown %s", tool.kind, key)
+		defaults := drawingDefaultsStyleSchema(tool.kind)["properties"].(map[string]any)
+		for key := range defaults {
+			if !slices.Contains(fields, key) {
+				t.Errorf("%s offers default %s, which it does not use", tool.kind, key)
 			}
 		}
-		defaults := drawingDefaultsStyleSchema(tool.kind)["properties"].(map[string]any)
 		for _, excluded := range []string{"text", "hidden", "locked", "behind", "id", "pts", "pane"} {
 			if _, ok := defaults[excluded]; ok {
 				t.Errorf("%s offers default %s", tool.kind, excluded)
 			}
 		}
 	}
-	trend := drawingToolStyleSchema("trend")["properties"].(map[string]any)
-	if trend["levels"] != nil || trend["bandMult"] != nil || trend["risk"] != nil || trend["textH"] == nil {
+	trend := drawingToolStyleFields("trend")
+	if slices.Contains(trend, "levels") || slices.Contains(trend, "bandMult") || slices.Contains(trend, "risk") || !slices.Contains(trend, "textH") {
 		t.Fatalf("trend applicability: %v", trend)
 	}
-	if drawingToolStyleSchema("gann_box")["properties"].(map[string]any)["fill"] == nil {
+	if !slices.Contains(drawingToolStyleFields("gann_box"), "fill") {
 		t.Fatal("Gann box background color is missing from applicable fields")
 	}
 	if err := validateDrawingStyle(json.RawMessage(`{"levels":[{"v":0.5}],"bold":false}`), global, "style"); err != nil {
 		t.Fatalf("global schema broke legacy roundtrip: %v", err)
-	}
-	minimal := mcpObject(map[string]any{"textH": map[string]any{"type": "integer"}})
-	describeDrawingStyleSchema(minimal)
-	if len(minimal["properties"].(map[string]any)) != 1 {
-		t.Fatal("schema description called the base schema")
 	}
 }
 
@@ -380,7 +375,7 @@ func TestDrawingDetailsDefaultsTransportsAndPersistence(t *testing.T) {
 		t.Run(transport, func(t *testing.T) {
 			a, tt, onMain, base := drawingTestApp(t)
 			var all apiDrawingDefaultsResult
-			if !drawingDetailsToolCall(t, base, transport, "drawing_defaults", `{}`, &all) || !all.OK || all.Action != "get" || len(all.Defaults) != len(drawTools) || len(all.Schemas) != len(drawTools) {
+			if !drawingDetailsToolCall(t, base, transport, "drawing_defaults", `{}`, &all) || !all.OK || all.Action != "get" || len(all.Defaults) != len(drawTools) {
 				t.Fatalf("all defaults: %+v", all)
 			}
 			var out apiDrawingDefaultsResult
@@ -642,5 +637,43 @@ func TestDrawingDetailsHTTPBoundary(t *testing.T) {
 		if w.Code != tc.status {
 			t.Errorf("%s %s = %d, want %d: %s", tc.method, tc.path, w.Code, tc.status, w.Body.String())
 		}
+	}
+}
+
+// An assistant reads the tools' list as it connects, and drawing_tools before
+// it draws: neither may fill its context, nor a list of drawings unasked.
+func TestDrawingAnswersStaySmall(t *testing.T) {
+	a, _, onMain, base := drawingTestApp(t)
+	onMain(func() {
+		a.interval = "1m"
+		bars := make([]market.Bar, 1300)
+		for i := range bars {
+			p := 100 + float64(i%37)*1.2345678
+			bars[i] = market.Bar{T: int64(i+1) * 60000, O: p, H: p + 1, L: p - 1, C: p, V: 10.123}
+		}
+		a.bars = bars
+		vwap, profile := a.newDrawing("avwap", 1, 1), a.newDrawing("vprange", 2, 2)
+		vwap.Pts, profile.Pts = []point{{60000, 100}}, []point{{60000, 100}, {60000 * 1300, 100}}
+		a.setDrawings([]drawing{vwap, profile})
+	})
+	for path, limit := range map[string]int{"/api/tools": 36 << 10, "/api/drawing/tools": 24 << 10, "/api/drawing": 4 << 10} {
+		if _, _, data := agentHTTP(t, base, "", http.MethodGet, path, ""); len(data) > limit {
+			t.Errorf("%s answers %d bytes, over %d", path, len(data), limit)
+		}
+	}
+	var list apiDrawingList
+	if code := drawingHTTP(t, base, http.MethodGet, "/api/drawing", "", &list); code != 200 || len(list.Drawings) != 2 {
+		t.Fatalf("list: %d %+v", code, list)
+	}
+	if v, p := list.Drawings[0].Metrics.AnchoredVWAP, list.Drawings[1].Metrics.VolumeProfile; v.Latest.Time != 60000*1300 || v.Series != nil || p.POC == 0 || p.Bins != nil {
+		t.Fatalf("readings: %+v %+v", v, p)
+	}
+	for _, transport := range []string{"HTTP", "MCP"} {
+		if !drawingDetailsToolCall(t, base, transport, "drawing_list", `{"detail":true}`, &list) || len(list.Drawings[0].Metrics.AnchoredVWAP.Series) != 1300 || len(list.Drawings[1].Metrics.VolumeProfile.Bins) == 0 {
+			t.Fatalf("%s detail: %+v", transport, list)
+		}
+	}
+	if code := drawingHTTP(t, base, http.MethodGet, "/api/drawing?id=1&detail=true", "", &list); code != 200 || len(list.Drawings) != 1 || len(list.Drawings[0].Metrics.AnchoredVWAP.Series) != 1300 {
+		t.Fatalf("detail by query: %d", code)
 	}
 }

@@ -92,13 +92,12 @@ type apiDrawingAnchor struct {
 }
 
 type apiDrawingTool struct {
-	Kind         string             `json:"kind"`
-	Label        string             `json:"label"`
-	Points       int                `json:"points"`
-	MinPoints    int                `json:"minPoints"`
-	Anchors      []apiDrawingAnchor `json:"anchors"`
-	StyleSchema  map[string]any     `json:"styleSchema"`
-	DefaultStyle map[string]any     `json:"defaultStyle"`
+	Kind        string             `json:"kind"`
+	Label       string             `json:"label"`
+	Points      int                `json:"points"`
+	MinPoints   int                `json:"minPoints"`
+	Anchors     []apiDrawingAnchor `json:"anchors"`
+	StyleFields []string           `json:"styleFields"`
 }
 
 type apiDrawingTools struct {
@@ -124,7 +123,7 @@ func (a *application) apiDrawingTools(ctx context.Context) (apiDrawingTools, err
 				if n <= 0 {
 					n = 2
 				}
-				out.Tools = append(out.Tools, apiDrawingTool{Kind: t.kind, Label: lang.T(t.label), Points: t.points, MinPoints: n, Anchors: drawingAnchors(t.kind, n), StyleSchema: drawingToolStyleSchema(t.kind), DefaultStyle: a.drawingDefaultStyle(t.kind)})
+				out.Tools = append(out.Tools, apiDrawingTool{Kind: t.kind, Label: lang.T(t.label), Points: t.points, MinPoints: n, Anchors: drawingAnchors(t.kind, n), StyleFields: drawingToolStyleFields(t.kind)})
 			}
 		})
 	})
@@ -148,13 +147,20 @@ func drawingStyleFields() []reflect.StructField {
 }
 
 func drawingStyleSchema() map[string]any {
+	schema := bareDrawingStyleSchema()
+	describeDrawingStyleSchema(schema)
+	return schema
+}
+
+// bareDrawingStyleSchema is the style's fields and types alone. An assistant
+// reads every tool's schema as it connects, so only drawing_create's says
+// what the fields mean.
+func bareDrawingStyleSchema() map[string]any {
 	props := map[string]any{}
 	for _, f := range drawingStyleFields() {
 		props[lowerDrawingKey(f.Name)] = drawingStyleFieldSchema(f.Type, f.Name)
 	}
-	schema := mcpObject(props)
-	describeDrawingStyleSchema(schema)
-	return schema
+	return mcpObject(props)
 }
 
 func drawingStyleFieldSchema(t reflect.Type, name string) map[string]any {
@@ -463,7 +469,7 @@ func (a *application) apiCreateDrawing(ctx context.Context, req apiDrawingReques
 			a.clearStaleDrawingSelections()
 			a.save()
 			a.publishUI()
-			out = apiDrawingResult{true, d.ID, d.Kind, a.symbol, a.drawingWithContext(d)}
+			out = apiDrawingResult{true, d.ID, d.Kind, a.symbol, a.drawingWithContext(d, false)}
 		})
 	})
 	return out, cmp.Or(err, fail)

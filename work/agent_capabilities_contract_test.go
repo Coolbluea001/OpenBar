@@ -7,8 +7,6 @@ import (
 	"image/png"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -165,22 +163,19 @@ func TestAgentCapabilitiesPineCrossTransport(t *testing.T) {
 	const before = "//@version=6\nindicator(\"Transport contract\", overlay=true)\nplot(close)\n"
 	const after = "//@version=6\nindicator(\"Transport contract\", overlay=true)\nplot(close * 2)\n"
 	args := map[string]any{"name": name, "source": before}
-	for _, key := range []string{"", "wrong-key", c.key} {
-		out, code := capabilityHTTP(t, base, key, "pine_write", args)
-		message, _ := out["error"].(string)
-		if code != http.StatusBadRequest || !strings.Contains(message, "not allowed AI") || strings.Contains(message, "valid OpenBar key") {
-			t.Fatalf("HTTP Pine permission refusal: %d %v", code, out)
-		}
+	out, code := capabilityHTTP(t, base, c.key, "pine_write", args)
+	if message, _ := out["error"].(string); code != http.StatusBadRequest || !strings.Contains(message, "not allowed AI") {
+		t.Fatalf("HTTP Pine permission refusal: %d %v", code, out)
 	}
 	onMain(func() { a.set.AIScripts = true })
-	created := capabilityOK(t, base, "", "pine_write", args)
+	created := capabilityOK(t, base, c.key, "pine_write", args)
 	if created["saved"] != true {
 		t.Fatalf("HTTP Pine not saved: %v", created)
 	}
 	readArgs := map[string]any{"name": name}
 	checkParity := func(source string) {
 		t.Helper()
-		httpRead := capabilityOK(t, base, "", "pine_read", readArgs)
+		httpRead := capabilityOK(t, base, c.key, "pine_read", readArgs)
 		mcpRead, bad, text := c.tool("pine_read", readArgs)
 		if bad || httpRead["source"] != source || !reflect.DeepEqual(httpRead, mcpRead) {
 			t.Fatalf("Pine read parity: HTTP %v MCP %v %s", httpRead, mcpRead, text)
@@ -195,81 +190,15 @@ func TestAgentCapabilitiesPineCrossTransport(t *testing.T) {
 	if source := readFile(t, dir+"/"+name+".pine"); source != after {
 		t.Fatalf("saved source: %s", source)
 	}
-	if _, code := capabilityHTTP(t, base, "", "pine_write", map[string]any{"name": name, "source": "indicator(\"bad\")\nplot(clsoe)"}); code == http.StatusOK {
+	if _, code := capabilityHTTP(t, base, c.key, "pine_write", map[string]any{"name": name, "source": "indicator(\"bad\")\nplot(clsoe)"}); code == http.StatusOK {
 		t.Fatal("invalid Pine replaced the saved script")
 	}
 	checkParity(after)
-	if checked := capabilityOK(t, base, "", "pine_write", map[string]any{"name": name, "source": before, "check_only": true}); checked["saved"] != false {
+	if checked := capabilityOK(t, base, c.key, "pine_write", map[string]any{"name": name, "source": before, "check_only": true}); checked["saved"] != false {
 		t.Fatalf("check_only saved a script: %v", checked)
 	}
 	checkParity(after)
 	onMain(func() { newTester(a, true).Frame() })
-}
-
-func TestAgentCapabilitiesPineMCPAuthIsolation(t *testing.T) {
-	a, dir := customApp(t)
-	const name = "MCP private"
-	file := filepath.Join(dir, name+".pine")
-	write(t, file, aiBefore)
-	files, _ := readScripts(dir, nil)
-	a.takeScripts(files, true)
-	a.set.AIScripts = true
-	c, onMain := serveScripts(t, a)
-	for _, key := range []string{"", "wrong-key", "apiToolHTTP"} {
-		t.Run("header="+key, func(t *testing.T) {
-			client := *c
-			client.t, client.key = t, key
-			for _, tc := range []struct {
-				name, tool string
-				checkOnly  bool
-			}{
-				{name: "list", tool: "pine_read"},
-				{name: "read", tool: "pine_read"},
-				{name: "save", tool: "pine_write"},
-				{name: "compile", tool: "pine_write", checkOnly: true},
-			} {
-				t.Run(tc.name, func(t *testing.T) {
-					client.t = t
-					args := map[string]any{
-						"apiToolHTTP": true, "http": true, "origin": "http",
-						"Authorization": "Bearer " + c.key, "key": c.key,
-					}
-					if tc.name != "list" {
-						args["name"] = name
-					}
-					if tc.tool == "pine_write" {
-						args["source"], args["check_only"] = aiAfter, tc.checkOnly
-					}
-					result, bad, message := client.tool(tc.tool, args)
-					if !bad || !strings.Contains(message, "valid OpenBar key") || result != nil {
-						t.Fatalf("MCP accepted a forged HTTP source: %v error=%v %s", result, bad, message)
-					}
-					if readFile(t, file) != aiBefore {
-						t.Fatal("unauthorized MCP changed the script")
-					}
-				})
-			}
-		})
-	}
-	onMain(func() { a.set.LocalAPIKey = "" })
-	for _, tc := range []struct {
-		tool string
-		args map[string]any
-	}{
-		{tool: "pine_read", args: map[string]any{"name": name}},
-		{tool: "pine_write", args: map[string]any{"name": name, "source": aiAfter}},
-		{tool: "pine_write", args: map[string]any{"name": name, "source": aiAfter, "check_only": true}},
-	} {
-		if result, bad, message := c.tool(tc.tool, tc.args); !bad || result != nil || !strings.Contains(message, "valid OpenBar key") {
-			t.Fatalf("MCP accepted a missing configured key: %v %s", result, message)
-		}
-	}
-	if readFile(t, file) != aiBefore {
-		t.Fatal("unauthorized MCP replaced the script")
-	}
-	if _, err := os.Stat(filepath.Join(dir, backupDir)); !os.IsNotExist(err) {
-		t.Fatalf("unauthorized MCP created backups: %v", err)
-	}
 }
 
 func TestAgentCapabilitiesSnapshotParity(t *testing.T) {

@@ -8,7 +8,7 @@ OpenBar 的本地 HTTP API 和 MCP 服务开放界面注册的绘图工具。界
 
 | MCP 工具 | HTTP 接口 | 结果 |
 | --- | --- | --- |
-| `drawing_tools` | `GET /api/drawing/tools` | 当前工具、锚点、适用样式 Schema 和已保存默认样式 |
+| `drawing_tools` | `GET /api/drawing/tools` | 当前工具、锚点、适用样式字段和样式 Schema |
 | `drawing_create` | `POST /api/drawing` | 新建画线及其 ID |
 | `drawing_list` | `GET /api/drawing` | 筛选后的画线、总数、图表状态和计算读数 |
 | `drawing_update` | `PATCH` 或 `PUT /api/drawing` | 按 ID 修改已有画线 |
@@ -81,11 +81,13 @@ HTTP 请求需带 `Content-Type: application/json`。MCP 的 `drawing_create` �
 
 ## 列表和读数
 
-`drawing_list` 接受 `symbol`、`chartId`、`id`、`kind`、`paneId`、`offset`、`limit`。`paneId: 0` 筛选主图画线，`limit: 0` 返回全部匹配项。结果包含分页前的 `total`，以及带有 `canUndo`、`canRedo`、`selectedId`、`hidden`、`locked` 的 `state`。
+`drawing_list` 接受 `symbol`、`chartId`、`id`、`kind`、`paneId`、`offset`、`limit`、`detail`。`paneId: 0` 筛选主图画线，`limit: 0` 返回全部匹配项。结果包含分页前的 `total`，以及带有 `canUndo`、`canRedo`、`selectedId`、`hidden`、`locked` 的 `state`。
 
 每条画线返回已保存的 `pane`、`paneId`、完整样式，以及 `effectiveVisible`、`effectiveLocked`、`selected`。实际可见性还考虑全局开关、周期显隐和指标副图是否可用。
 
-支持的画线还返回 `metrics`，包括仓位数量及风险收益金额、锚定 VWAP 和标准差带、成交量分布的 POC／VAH／VAL 与分桶、区间测量、线条数值和斜率。读数使用已显示 K 线，并遵守回放范围。
+支持的画线还返回 `metrics`，包括仓位数量及风险收益金额、锚定 VWAP 和标准差带、成交量分布的 POC／VAH／VAL、区间测量、线条数值和斜率。读数使用已显示 K 线，并遵守回放范围。
+
+锚定 VWAP 默认只返回最新值。`detail: true` 还返回它在每根 K 线上的值（`series`）和成交量分布的分桶（`bins`），数据量很大，建议和 `id` 一起用。
 
 仓位读数包含当前价格及当前盈亏。线条的 `value` 按当前坐标轴在最后一根已显示 K 线处计算，对数轴使用对数插值；`slopePerBar` 和 `slopePerMs` 表示两锚点之间的原始价格变化率，`angleDegrees` 是当前图表中的屏幕角度。
 
@@ -106,7 +108,7 @@ HTTP 请求需带 `Content-Type: application/json`。MCP 的 `drawing_create` �
 
 完整字段以工具目录返回的当前 Schema 为准。新增的持久样式字段会自动开放。
 
-每个工具还返回自己的适用 `styleSchema` 和 `defaultStyle`。全局 Schema 说明字段的枚举含义和适用工具类型。
+每个工具还返回 `styleFields`，即它会用到的样式字段。各字段的含义见 `styleSchema`，已保存的默认值用 `drawing_defaults` 查询。
 
 `drawing_defaults` 的 `action` 是 `get`、`set` 或 `reset`。查询时省略 `kind` 可读取全部默认样式；设置时需要 `kind`、`style`；重置会恢复该工具的内置默认值。默认样式影响新建画线。ID、锚点、文字内容、锁定、隐藏和图层位置不会保存为工具默认值。
 

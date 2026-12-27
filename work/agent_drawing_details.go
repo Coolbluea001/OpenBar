@@ -61,7 +61,7 @@ type apiDrawingVolumeProfileMetrics struct {
 	VAH    float64               `json:"vah"`
 	VAL    float64               `json:"val"`
 	Volume float64               `json:"volume"`
-	Bins   []apiDrawingVolumeBin `json:"bins"`
+	Bins   []apiDrawingVolumeBin `json:"bins,omitempty"`
 }
 
 type apiDrawingMeasurementMetrics struct {
@@ -302,23 +302,22 @@ func drawingDefaultEligible(field string) bool {
 	return field != "text" && field != "locked" && field != "hidden" && field != "behind"
 }
 
-func drawingToolStyleSchema(kind string) map[string]any {
-	props := map[string]any{}
-	if _, ok := toolOf(kind); ok {
-		for key, value := range drawingStyleSchema()["properties"].(map[string]any) {
-			if drawingStyleApplicable(kind, key) {
-				props[key] = value
-			}
+// drawingToolStyleFields are the style's fields a tool uses.
+func drawingToolStyleFields(kind string) []string {
+	out := []string{}
+	for _, f := range drawingStyleFields() {
+		if key := lowerDrawingKey(f.Name); drawingStyleApplicable(kind, key) {
+			out = append(out, key)
 		}
 	}
-	return mcpObject(props)
+	return out
 }
 
 func drawingDefaultsStyleSchema(kind string) map[string]any {
-	schema := drawingToolStyleSchema(kind)
+	schema := bareDrawingStyleSchema()
 	props := schema["properties"].(map[string]any)
 	for key := range props {
-		if !drawingDefaultEligible(key) {
+		if !drawingDefaultEligible(key) || !drawingStyleApplicable(kind, key) {
 			delete(props, key)
 		}
 	}
@@ -388,13 +387,6 @@ func describeDrawingStyleSchema(schema map[string]any) {
 		if desc, ok := descriptions[key]; ok {
 			field["description"] = desc
 		}
-		kinds := []string{}
-		for _, tool := range drawTools {
-			if drawingStyleApplicable(tool.kind, key) {
-				kinds = append(kinds, tool.kind)
-			}
-		}
-		field["applicableKinds"], field["defaultEligible"] = kinds, drawingDefaultEligible(key)
 		switch key {
 		case "textH", "textV":
 			field["enum"] = []int{0, 1, 2, 3}
@@ -424,12 +416,11 @@ type apiDrawingDefaultsResult struct {
 	Action   string                    `json:"action"`
 	Kind     string                    `json:"kind,omitempty"`
 	Defaults map[string]map[string]any `json:"defaults"`
-	Schemas  map[string]map[string]any `json:"schemas"`
 }
 
 func (a *application) apiDrawingDefaults(ctx context.Context, req apiDrawingDefaultsRequest) (apiDrawingDefaultsResult, error) {
 	req.Action, req.Kind = cmp.Or(strings.TrimSpace(req.Action), "get"), strings.TrimSpace(req.Kind)
-	out := apiDrawingDefaultsResult{Action: req.Action, Kind: req.Kind, Defaults: map[string]map[string]any{}, Schemas: map[string]map[string]any{}}
+	out := apiDrawingDefaultsResult{Action: req.Action, Kind: req.Kind, Defaults: map[string]map[string]any{}}
 	var fail error
 	err := a.callMain(ctx, func() {
 		switch req.Action {
@@ -482,7 +473,7 @@ func (a *application) apiDrawingDefaults(ctx context.Context, req apiDrawingDefa
 		}
 		for _, tool := range drawTools {
 			if req.Kind == "" || req.Kind == tool.kind {
-				out.Defaults[tool.kind], out.Schemas[tool.kind] = a.drawingDefaultStyle(tool.kind), drawingDefaultsStyleSchema(tool.kind)
+				out.Defaults[tool.kind] = a.drawingDefaultStyle(tool.kind)
 			}
 		}
 		out.OK = true
@@ -532,14 +523,15 @@ func (a *application) apiMeasureDrawing(ctx context.Context, req apiDrawingMeasu
 }
 
 func init() {
-	defaultSchema := drawingStyleSchema()
+	defaultSchema := bareDrawingStyleSchema()
+	defaultSchema["description"] = "Style fields as drawing_create describes them; those the kind does not use are refused"
 	for key := range defaultSchema["properties"].(map[string]any) {
 		if !drawingDefaultEligible(key) {
 			delete(defaultSchema["properties"].(map[string]any), key)
 		}
 	}
 	mcpTools = append(mcpTools,
-		mcpTool{Name: "drawing_defaults", Description: "Get, set or reset per-tool drawing style defaults. Omit action for get; omit kind on get to discover all defaults and applicable style schemas. Set merges only supported style fields; reset restores builtin defaults. These changes do not edit existing drawings.",
+		mcpTool{Name: "drawing_defaults", Description: "Get, set or reset per-tool drawing style defaults. Omit action for get; omit kind on get for every tool. The fields returned are those the tool can set. Set merges only supported style fields; reset restores builtin defaults. These changes do not edit existing drawings.",
 			Schema: mcpObject(map[string]any{
 				"action": map[string]any{"type": "string", "enum": []string{"get", "set", "reset"}, "default": "get"},
 				"kind":   map[string]any{"type": "string", "description": "Drawing kind; required for set/reset. Discover kinds with drawing_tools."},

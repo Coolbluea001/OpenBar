@@ -18,6 +18,7 @@ OpenBar 的 HTTP API 和 MCP 服务共用一份工具注册表。MCP `tools/list
 ```http
 POST /api/tools/pine_read
 Content-Type: application/json
+Authorization: Bearer YOUR_LOCAL_API_KEY
 
 {"name":"我的指标"}
 ```
@@ -48,9 +49,9 @@ Content-Type: application/json
 
 `name` 是文件名去掉 `.pine`。返回的 `title` 是 `indicator()` 或 `strategy()` 声明的标题。
 
-HTTP 的 Pine 读取、编译检查和保存接口不要求密钥，包括 `/api/pine` 和 `/api/tools/pine_read`、`/api/tools/pine_write`。保存仍要求在 OpenBar 设置中启用**允许 AI 修改脚本**并确认；读取和 `check_only` 无需开启该开关。
+两种入口的 Pine 工具都要求 `Authorization: Bearer YOUR_LOCAL_API_KEY`，包括 `/api/pine` 和 `/api/tools/pine_read`、`/api/tools/pine_write`。密钥在设置页复制的 MCP 连接命令里。HTTP 请求没有带对密钥时返回 `401`。其他工具不需要密钥。
 
-MCP 的 Pine 工具要求 `Authorization: Bearer YOUR_LOCAL_API_KEY`。密钥可以从设置页展示的 MCP 连接命令中取得。
+保存还要求在 OpenBar 设置中启用**允许 AI 修改脚本**并确认；读取和 `check_only` 无需开启该开关。
 
 ```json
 {

@@ -177,7 +177,7 @@ func (a *application) handleMCP(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, status, err.Error())
 		return
 	}
-	ctx := context.WithValue(r.Context(), mcpAuth{}, r.Header.Get("Authorization"))
+	ctx := withAPIAuth(r)
 	body = bytes.TrimSpace(body)
 	if len(body) > 0 && body[0] == '[' {
 		var batch []json.RawMessage
@@ -241,7 +241,7 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 				"Other tools read a Binance or Gate perpetual's derivatives (open interest, funding, basis, liquidations, estimated liquidation levels) and Deribit options' gamma exposure. " +
 				"drawing_tools discovers all current UI drawing tools, anchors and styles; call it before drawing_create. drawing_list and the drawing operation tools read and edit persisted drawings. " +
 				"alert_create creates price alerts; notes_list and notes_create read and add chart notes. pine_read and pine_write read, check and save the user's Pine scripts; read a script before changing it. " +
-				"MCP Pine tools require the OpenBar API key as Authorization: Bearer <key>. HTTP Pine tools do not require a key. Saving through either transport requires the user's AI script permission. check_only compiles without saving. " +
+				"Both need the OpenBar API key as Authorization: Bearer <key>, over MCP and HTTP alike. Saving also requires the user's AI script permission. check_only compiles without saving. " +
 				"GET /api/tools exposes this same catalog, and POST /api/tools/{name} calls any tool with its raw arguments and returns the same service result. GET/POST /api/pine are Pine aliases.",
 		}
 	case "ping":

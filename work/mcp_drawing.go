@@ -80,6 +80,7 @@ func drawingListSchema() map[string]any {
 		props[name] = map[string]any{"type": "integer", "minimum": 0.0}
 	}
 	props["kind"] = map[string]any{"type": "string"}
+	props["detail"] = map[string]any{"type": "boolean", "description": "Adds each anchored VWAP's value at every bar and each volume profile's bins. Large: use it with id"}
 	return mcpObject(props)
 }
 
@@ -98,7 +99,8 @@ func drawingOperationSchema(operation string) map[string]any {
 	switch operation {
 	case "update":
 		props["points"] = map[string]any{"type": "array", "minItems": 1, "maxItems": maxDrawingPoints, "items": mcpObject(map[string]any{"time": map[string]any{"type": "integer"}, "price": map[string]any{"type": "number"}})}
-		props["style"] = drawingStyleSchema()
+		props["style"] = bareDrawingStyleSchema()
+		props["style"].(map[string]any)["description"] = "Style fields as drawing_create describes them"
 		props["text"] = map[string]any{"type": "string"}
 		props["color"] = drawingStyleFieldSchema(reflect.TypeFor[hexColor](), "Color")
 		props["pane"] = map[string]any{"type": "string"}

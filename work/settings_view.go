@@ -680,7 +680,6 @@ func (a *application) apiPage(t *ui.Theme, k palette) {
 	section(t, "本地 AI / Agent 接口")
 	sectionNote(t, "供本机 AI 助手或脚本读取图表状态、K 线、截图，并切换品种、添加警报、画线与记录交易笔记。仅监听 127.0.0.1 本机回环地址，不会暴露到局域网。")
 	a.checkRow(&a.set.LocalAPI, "启用本地 HTTP API（仅限 127.0.0.1）", nil)
-	a.checkRow(&a.set.AIScripts, "允许 AI 修改脚本", nil)
 
 	row("API 端口", func() {
 		apiPortInputValue := ui.NewSignal(a.apiPortInput)
@@ -718,6 +717,7 @@ func (a *application) apiPage(t *ui.Theme, k palette) {
 			a.notify(lang.T("已复制"), "")
 		})
 	})
+	a.checkRow(&a.set.AIScripts, "允许 AI 修改脚本", nil)
 	ui.Text(lang.T("允许后，AI 可以新建和改写你的 Pine 脚本。改写前的版本留在脚本文件夹的 backup 里；编译不过的不会保存；正在自动交易或往 Webhook 发信号的脚本不能改。以前添加过 OpenBar 的，要先删掉再用上面的命令重新添加。")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(0, 0, 8, checkW))
 	ui.Text(lang.F("工具：%s", mcpToolNames())).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(6, 0, 0, 0))
 	section(t, "可用接口")

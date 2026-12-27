@@ -18,6 +18,7 @@ The catalog is the reference for accepted arguments and available tools. Newly r
 ```http
 POST /api/tools/pine_read
 Content-Type: application/json
+Authorization: Bearer YOUR_LOCAL_API_KEY
 
 {"name":"my-indicator"}
 ```
@@ -48,9 +49,9 @@ Both aliases also remain available through `/api/tools/{name}`.
 
 The script's `name` is its filename without `.pine`. Its returned `title` is the title declared by `indicator()` or `strategy()`.
 
-HTTP Pine reads, compilation checks, and saves do not require an API key. This applies to `/api/pine`, `/api/tools/pine_read`, and `/api/tools/pine_write`. Saving still requires **Allow AI to modify scripts** to be enabled and confirmed in OpenBar's settings. Reads and `check_only` do not require this permission.
+The Pine tools require `Authorization: Bearer YOUR_LOCAL_API_KEY` over HTTP and MCP alike. This applies to `/api/pine`, `/api/tools/pine_read`, and `/api/tools/pine_write`. The key is in the MCP connection command copied from the settings page. An HTTP request without a valid key returns `401`. No other tool needs the key.
 
-MCP Pine tools require `Authorization: Bearer YOUR_LOCAL_API_KEY`. Obtain the key from the MCP connection command shown in that settings page.
+Saving also requires **Allow AI to modify scripts** to be enabled and confirmed in OpenBar's settings. Reads and `check_only` do not require this permission.
 
 ```json
 {

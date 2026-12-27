@@ -42,11 +42,13 @@ func (tool *mcpTool) call(ctx context.Context, a *application, raw json.RawMessa
 	return tool.Call(ctx, a, raw)
 }
 
-type apiToolHTTP struct{}
-
-func apiToolContext(r *http.Request) context.Context {
-	ctx := context.WithValue(r.Context(), mcpAuth{}, r.Header.Get("Authorization"))
-	return context.WithValue(ctx, apiToolHTTP{}, true)
+// writeAPIToolError answers a failed tool call: 401 without the key it needs.
+func writeAPIToolError(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	if errors.Is(err, errNoAPIKey) {
+		status = http.StatusUnauthorized
+	}
+	writeAPIError(w, status, err.Error())
 }
 
 func (a *application) handleAPITools(w http.ResponseWriter, r *http.Request) {
@@ -72,13 +74,13 @@ func (a *application) handleAPITools(w http.ResponseWriter, r *http.Request) {
 	if !decodeAPIJSON(w, r, &raw) {
 		return
 	}
-	out, err := tool.call(apiToolContext(r), a, raw)
+	out, err := tool.call(withAPIAuth(r), a, raw)
 	if err != nil {
 		if history, ok := out.(apiHistoryResult); ok && history.Error != nil {
 			writeAPIJSON(w, http.StatusBadRequest, history)
 			return
 		}
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		writeAPIToolError(w, err)
 		return
 	}
 	writeAPIJSON(w, http.StatusOK, out)
@@ -100,9 +102,9 @@ func (a *application) handleAPIPine(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	out, err := call(apiToolContext(r), a, raw)
+	out, err := call(withAPIAuth(r), a, raw)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		writeAPIToolError(w, err)
 		return
 	}
 	writeAPIJSON(w, http.StatusOK, out)

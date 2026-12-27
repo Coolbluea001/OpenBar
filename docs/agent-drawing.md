@@ -8,7 +8,7 @@ Enable the local API in **Settings > Local API**. The default address is `http:/
 
 | MCP tool | HTTP endpoint | Result |
 | --- | --- | --- |
-| `drawing_tools` | `GET /api/drawing/tools` | Current tools, point counts, anchors, applicable style schemas, and saved defaults |
+| `drawing_tools` | `GET /api/drawing/tools` | Current tools, point counts, anchors, applicable style fields, and the style schema |
 | `drawing_create` | `POST /api/drawing` | The created drawing and its ID |
 | `drawing_list` | `GET /api/drawing` | Filtered drawings, total count, chart state, and computed readouts |
 | `drawing_update` | `PATCH` or `PUT /api/drawing` | Update an existing drawing by ID |
@@ -81,11 +81,13 @@ Updates use an existing `id` and one or more of `points`, `style`, `text`, `colo
 
 ## Listing and readouts
 
-`drawing_list` accepts `symbol`, `chartId`, `id`, `kind`, `paneId`, `offset`, and `limit`. `paneId: 0` selects candle drawings. `limit: 0` returns every match. The result includes `total` before pagination and `state` with `canUndo`, `canRedo`, `selectedId`, `hidden`, and `locked`.
+`drawing_list` accepts `symbol`, `chartId`, `id`, `kind`, `paneId`, `offset`, `limit`, and `detail`. `paneId: 0` selects candle drawings. `limit: 0` returns every match. The result includes `total` before pagination and `state` with `canUndo`, `canRedo`, `selectedId`, `hidden`, and `locked`.
 
 Drawings include their persisted `pane` and `paneId`, `effectiveVisible`, `effectiveLocked`, `selected`, and their full saved style. Effective visibility also accounts for the global switch, interval visibility, and the indicator pane's availability.
 
-Supported drawings include `metrics`: position quantity and risk/reward amounts; anchored VWAP values and deviation bands; volume-profile POC, VAH, VAL, and bins; range measurements; and line values and slopes. These readouts use displayed bars and respect replay.
+Supported drawings include `metrics`: position quantity and risk/reward amounts; anchored VWAP values and deviation bands; volume-profile POC, VAH, and VAL; range measurements; and line values and slopes. These readouts use displayed bars and respect replay.
+
+An anchored VWAP gives its latest value. `detail: true` adds its value at every bar (`series`) and each volume profile's `bins`. The answer is large, so use it with `id`.
 
 Position readouts include current price and current profit or loss. A line's `value` uses the current axis at the last displayed bar, with logarithmic interpolation on a log axis. `slopePerBar` and `slopePerMs` are raw price change rates between anchors; `angleDegrees` is its screen angle on the current chart.
 
@@ -106,7 +108,7 @@ Omitted settings retain the tool's saved defaults. Explicit `false` and zero val
 
 Query the catalog for the full current schema. New persisted style fields are exposed through that schema.
 
-Each tool also includes its applicable `styleSchema` and `defaultStyle`. Global schema fields describe their enum meanings and applicable tool kinds.
+Each tool also includes `styleFields`, the style fields it uses. `styleSchema` describes the fields; `drawing_defaults` returns the saved defaults.
 
 `drawing_defaults` uses `action: "get"`, `"set"`, or `"reset"`. Omit `kind` on get to read every tool's defaults. Set requires `kind` and `style`; reset restores that tool's builtin defaults. Default changes apply to new drawings. Identity, anchors, text content, locking, hiding, and layer placement are not saved as tool defaults.
 

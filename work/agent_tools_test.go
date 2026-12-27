@@ -303,187 +303,146 @@ func TestAPIToolsSnapshotImageAndLegacyPNG(t *testing.T) {
 	}
 }
 
-func TestAPIPineReadWithoutKey(t *testing.T) {
-	for _, tc := range []struct {
-		name, key string
-		clearKey  bool
-	}{
-		{name: "no-header"},
-		{name: "wrong-header", key: "wrong-key"},
-		{name: "no-configured-key", clearKey: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a, dir := customApp(t)
-			const name = "HTTP read"
-			write(t, filepath.Join(dir, name+".pine"), aiBefore)
-			files, _ := readScripts(dir, nil)
-			a.takeScripts(files, true)
-			c, onMain := serveScripts(t, a)
-			base := strings.TrimSuffix(c.url, "/mcp")
-			if tc.clearKey {
-				onMain(func() { a.set.LocalAPIKey = "" })
+func TestAPIPineNeedsKey(t *testing.T) {
+	a, dir := customApp(t)
+	const name = "HTTP read"
+	file := filepath.Join(dir, name+".pine")
+	write(t, file, aiBefore)
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, true)
+	a.set.AIScripts = true
+	c, _ := serveScripts(t, a)
+	base := strings.TrimSuffix(c.url, "/mcp")
+	body := func(checkOnly bool) string {
+		raw, _ := json.Marshal(map[string]any{"name": name, "source": aiAfter, "check_only": checkOnly})
+		return string(raw)
+	}
+	for _, key := range []string{"", "wrong-key"} {
+		for _, r := range []struct{ method, path, raw string }{
+			{http.MethodGet, "/api/pine", ""},
+			{http.MethodGet, "/api/pine?name=" + url.QueryEscape(name), ""},
+			{http.MethodPost, "/api/tools/pine_read", `{"name":"HTTP read"}`},
+			{http.MethodPost, "/api/pine", body(false)},
+			{http.MethodPost, "/api/tools/pine_write", body(false)},
+			{http.MethodPost, "/api/tools/pine_write", body(true)},
+		} {
+			status, _, data := agentHTTP(t, base, key, r.method, r.path, r.raw)
+			if status != http.StatusUnauthorized || !strings.Contains(string(data), "valid OpenBar key") || strings.Contains(string(data), "plot(") {
+				t.Errorf("key %q, %s %s: %d %s", key, r.method, r.path, status, data)
 			}
-			for _, named := range []bool{false, true} {
-				args := map[string]any{}
-				path := "/api/pine"
-				if named {
-					args["name"] = name
-					path += "?name=" + url.QueryEscape(name)
-				}
-				raw, err := json.Marshal(args)
-				if err != nil {
-					t.Fatal(err)
-				}
-				alias := agentJSON(t, base, tc.key, http.MethodGet, path, "")
-				generic := agentJSON(t, base, tc.key, http.MethodPost, "/api/tools/pine_read", string(raw))
-				if !reflect.DeepEqual(alias, generic) {
-					t.Fatalf("HTTP read alias/generic differ: %v %v", alias, generic)
-				}
-				if named {
-					if alias["source"] != aiBefore {
-						t.Fatalf("HTTP source: %v", alias)
-					}
-				} else if scripts, ok := alias["scripts"].([]any); !ok || len(scripts) != 1 || scripts[0].(map[string]any)["name"] != name {
-					t.Fatalf("HTTP script list: %v", alias)
-				}
-				if !tc.clearKey {
-					mcp, bad, text := c.tool("pine_read", args)
-					if bad || !reflect.DeepEqual(alias, mcp) {
-						t.Fatalf("HTTP/MCP read differ: %v %v %s", alias, mcp, text)
-					}
-				}
-			}
-		})
+		}
+	}
+	if readFile(t, file) != aiBefore {
+		t.Fatal("a client without the key changed the script")
+	}
+	if got := agentJSON(t, base, "", http.MethodPost, "/api/tools/chart_state", "{}"); got["symbol"] == nil {
+		t.Fatalf("a chart tool asked for the key: %v", got)
+	}
+	for _, args := range []string{`{}`, `{"name":"HTTP read"}`} {
+		path := "/api/pine"
+		if args != `{}` {
+			path += "?name=" + url.QueryEscape(name)
+		}
+		alias := agentJSON(t, base, c.key, http.MethodGet, path, "")
+		generic := agentJSON(t, base, c.key, http.MethodPost, "/api/tools/pine_read", args)
+		mcp, bad, text := c.tool("pine_read", json.RawMessage(args))
+		if bad || !reflect.DeepEqual(alias, generic) || !reflect.DeepEqual(alias, mcp) {
+			t.Fatalf("reads differ: %v %v %v %s", alias, generic, mcp, text)
+		}
 	}
 }
 
 func TestAPIPineAliasesGatesBackupsAndLocks(t *testing.T) {
-	for _, key := range []string{"", "wrong-key"} {
-		for _, route := range []string{"/api/pine", "/api/tools/pine_write"} {
-			t.Run(key+route, func(t *testing.T) {
-				a, dir := customApp(t)
-				a.file = filepath.Join(t.TempDir(), "settings.json")
-				c, onMain := serveScripts(t, a)
-				base := strings.TrimSuffix(c.url, "/mcp")
-				onMain(func() { newTester(a, true) })
-				const name = "HTTP Pine"
-				file := filepath.Join(dir, name+".pine")
-				writeArgs := func(src string, checkOnly bool) string {
-					data, err := json.Marshal(map[string]any{"name": name, "source": src, "check_only": checkOnly})
-					if err != nil {
-						t.Fatal(err)
-					}
-					return string(data)
+	for _, route := range []string{"/api/pine", "/api/tools/pine_write"} {
+		t.Run(route, func(t *testing.T) {
+			a, dir := customApp(t)
+			a.file = filepath.Join(t.TempDir(), "settings.json")
+			c, onMain := serveScripts(t, a)
+			key := c.key
+			base := strings.TrimSuffix(c.url, "/mcp")
+			onMain(func() { newTester(a, true) })
+			const name = "HTTP Pine"
+			file := filepath.Join(dir, name+".pine")
+			writeArgs := func(src string, checkOnly bool) string {
+				data, err := json.Marshal(map[string]any{"name": name, "source": src, "check_only": checkOnly})
+				if err != nil {
+					t.Fatal(err)
 				}
-				status, _, data := agentHTTP(t, base, key, http.MethodPost, route, writeArgs(aiBefore, false))
-				if status != http.StatusBadRequest || !strings.Contains(string(data), "not allowed AI") || strings.Contains(string(data), "valid OpenBar key") {
-					t.Fatalf("Pine permission gate: %d %s", status, data)
-				}
-				if _, err := os.Stat(file); !os.IsNotExist(err) {
-					t.Fatal("refused Pine write created a file")
-				}
-				checked := agentJSON(t, base, key, http.MethodPost, route, writeArgs(aiBefore, true))
-				if checked["saved"] != false || checked["title"] != "AI 线" {
-					t.Fatalf("check_only: %v", checked)
-				}
-				if _, err := os.Stat(file); !os.IsNotExist(err) {
-					t.Fatal("check_only created a file")
-				}
-				onMain(func() {
-					a.set.AIScripts = true
-					a.editing = true
-					a.aiScriptsBefore = false
-				})
-				status, _, data = agentHTTP(t, base, key, http.MethodPost, route, writeArgs(aiBefore, false))
-				if status != http.StatusBadRequest || !strings.Contains(string(data), "not allowed AI") {
-					t.Fatalf("unconfirmed Pine permission: %d %s", status, data)
-				}
-				onMain(func() { a.editing = false })
-				created := agentJSON(t, base, key, http.MethodPost, route, writeArgs(aiBefore, false))
-				if created["saved"] != true || created["onActiveChart"] != true || readFile(t, file) != aiBefore {
-					t.Fatalf("Pine create: %v", created)
-				}
-				path := "/api/pine?name=" + url.QueryEscape(name)
-				read := agentJSON(t, base, key, http.MethodGet, path, "")
-				if mcpRead, bad, text := c.tool("pine_read", map[string]any{"name": name}); bad || !reflect.DeepEqual(read, mcpRead) {
-					t.Fatalf("Pine read alias parity: %v %s", mcpRead, text)
-				}
-				if generic := agentJSON(t, base, key, http.MethodPost, "/api/tools/pine_read", `{"name":"HTTP Pine"}`); !reflect.DeepEqual(read, generic) {
-					t.Fatal("Pine generic/alias read differs")
-				}
-				changed := agentJSON(t, base, key, http.MethodPost, route, writeArgs(aiAfter, false))
-				backup, _ := changed["backup"].(string)
-				if changed["saved"] != true || backup == "" || readFile(t, file) != aiAfter || readFile(t, filepath.Join(dir, filepath.FromSlash(backup))) != aiBefore {
-					t.Fatalf("Pine replacement/backup: %v", changed)
-				}
-				assertBackup := func() {
-					t.Helper()
-					entries, err := os.ReadDir(filepath.Join(dir, backupDir))
-					if err != nil || len(entries) != 1 || readFile(t, filepath.Join(dir, filepath.FromSlash(backup))) != aiBefore {
-						t.Fatalf("refused/check_only write changed backups: %v %v", entries, err)
-					}
-				}
-				status, _, data = agentHTTP(t, base, key, http.MethodPost, route, writeArgs("//@version=6\nindicator(\"Broken\")\nplot(clsoe)\n", false))
-				if status != http.StatusBadRequest || !strings.Contains(string(data), "Line 3") || readFile(t, file) != aiAfter {
-					t.Fatalf("Pine compile guard: %d %s", status, data)
-				}
-				assertBackup()
-				onMain(func() { a.openEditor("pine:"+name, aiAfter) })
-				status, _, data = agentHTTP(t, base, key, http.MethodPost, route, writeArgs(aiBefore, false))
-				if status != http.StatusBadRequest || !strings.Contains(string(data), "editor") || readFile(t, file) != aiAfter {
-					t.Fatalf("Pine editor lock: %d %s", status, data)
-				}
-				assertBackup()
-				checked = agentJSON(t, base, key, http.MethodPost, route, writeArgs(aiBefore, true))
-				if checked["saved"] != false || readFile(t, file) != aiAfter {
-					t.Fatal("check_only changed a script open in the editor")
-				}
-				onMain(func() {
-					a.ed = nil
-					a.set.AIScripts = false
-				})
-				checked = agentJSON(t, base, key, http.MethodPost, route, writeArgs(aiBefore, true))
-				if checked["saved"] != false || readFile(t, file) != aiAfter {
-					t.Fatal("check_only replaced the existing Pine source")
-				}
-				assertBackup()
+				return string(data)
+			}
+			status, _, data := agentHTTP(t, base, key, http.MethodPost, route, writeArgs(aiBefore, false))
+			if status != http.StatusBadRequest || !strings.Contains(string(data), "not allowed AI") || strings.Contains(string(data), "valid OpenBar key") {
+				t.Fatalf("Pine permission gate: %d %s", status, data)
+			}
+			if _, err := os.Stat(file); !os.IsNotExist(err) {
+				t.Fatal("refused Pine write created a file")
+			}
+			checked := agentJSON(t, base, key, http.MethodPost, route, writeArgs(aiBefore, true))
+			if checked["saved"] != false || checked["title"] != "AI 线" {
+				t.Fatalf("check_only: %v", checked)
+			}
+			if _, err := os.Stat(file); !os.IsNotExist(err) {
+				t.Fatal("check_only created a file")
+			}
+			onMain(func() {
+				a.set.AIScripts = true
+				a.editing = true
+				a.aiScriptsBefore = false
 			})
-		}
-	}
-}
-
-func TestAPIPineDirectCallsStillNeedKey(t *testing.T) {
-	a, dir := customApp(t)
-	a.set.AIScripts = true
-	c, _ := serveScripts(t, a)
-	for _, ctx := range []context.Context{
-		context.Background(),
-		context.WithValue(context.Background(), mcpAuth{}, "Bearer wrong-key"),
-		context.WithValue(context.WithValue(context.Background(), mcpAuth{}, "Bearer wrong-key"), "apiToolHTTP", true),
-	} {
-		for _, tc := range []struct {
-			tool string
-			args map[string]any
-		}{
-			{tool: "pine_read", args: map[string]any{}},
-			{tool: "pine_read", args: map[string]any{"name": "direct"}},
-			{tool: "pine_write", args: map[string]any{"name": "direct", "source": aiBefore}},
-			{tool: "pine_write", args: map[string]any{"name": "direct", "source": aiBefore, "check_only": true}},
-		} {
-			tc.args["apiToolHTTP"], tc.args["Authorization"], tc.args["key"] = true, "Bearer "+c.key, c.key
-			raw, err := json.Marshal(tc.args)
-			if err != nil {
-				t.Fatal(err)
+			status, _, data = agentHTTP(t, base, key, http.MethodPost, route, writeArgs(aiBefore, false))
+			if status != http.StatusBadRequest || !strings.Contains(string(data), "not allowed AI") {
+				t.Fatalf("unconfirmed Pine permission: %d %s", status, data)
 			}
-			if result, err := agentTool(tc.tool).call(ctx, a, raw); err == nil || result != nil || !strings.Contains(err.Error(), "valid OpenBar key") {
-				t.Fatalf("direct %s bypassed key with JSON/string context: %v %v", tc.tool, result, err)
+			onMain(func() { a.editing = false })
+			created := agentJSON(t, base, key, http.MethodPost, route, writeArgs(aiBefore, false))
+			if created["saved"] != true || created["onActiveChart"] != true || readFile(t, file) != aiBefore {
+				t.Fatalf("Pine create: %v", created)
 			}
-		}
-	}
-	for _, path := range []string{filepath.Join(dir, "direct.pine"), filepath.Join(dir, backupDir)} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatalf("unauthorized direct calls created %s: %v", path, err)
-		}
+			path := "/api/pine?name=" + url.QueryEscape(name)
+			read := agentJSON(t, base, key, http.MethodGet, path, "")
+			if mcpRead, bad, text := c.tool("pine_read", map[string]any{"name": name}); bad || !reflect.DeepEqual(read, mcpRead) {
+				t.Fatalf("Pine read alias parity: %v %s", mcpRead, text)
+			}
+			if generic := agentJSON(t, base, key, http.MethodPost, "/api/tools/pine_read", `{"name":"HTTP Pine"}`); !reflect.DeepEqual(read, generic) {
+				t.Fatal("Pine generic/alias read differs")
+			}
+			changed := agentJSON(t, base, key, http.MethodPost, route, writeArgs(aiAfter, false))
+			backup, _ := changed["backup"].(string)
+			if changed["saved"] != true || backup == "" || readFile(t, file) != aiAfter || readFile(t, filepath.Join(dir, filepath.FromSlash(backup))) != aiBefore {
+				t.Fatalf("Pine replacement/backup: %v", changed)
+			}
+			assertBackup := func() {
+				t.Helper()
+				entries, err := os.ReadDir(filepath.Join(dir, backupDir))
+				if err != nil || len(entries) != 1 || readFile(t, filepath.Join(dir, filepath.FromSlash(backup))) != aiBefore {
+					t.Fatalf("refused/check_only write changed backups: %v %v", entries, err)
+				}
+			}
+			status, _, data = agentHTTP(t, base, key, http.MethodPost, route, writeArgs("//@version=6\nindicator(\"Broken\")\nplot(clsoe)\n", false))
+			if status != http.StatusBadRequest || !strings.Contains(string(data), "Line 3") || readFile(t, file) != aiAfter {
+				t.Fatalf("Pine compile guard: %d %s", status, data)
+			}
+			assertBackup()
+			onMain(func() { a.openEditor("pine:"+name, aiAfter) })
+			status, _, data = agentHTTP(t, base, key, http.MethodPost, route, writeArgs(aiBefore, false))
+			if status != http.StatusBadRequest || !strings.Contains(string(data), "editor") || readFile(t, file) != aiAfter {
+				t.Fatalf("Pine editor lock: %d %s", status, data)
+			}
+			assertBackup()
+			checked = agentJSON(t, base, key, http.MethodPost, route, writeArgs(aiBefore, true))
+			if checked["saved"] != false || readFile(t, file) != aiAfter {
+				t.Fatal("check_only changed a script open in the editor")
+			}
+			onMain(func() {
+				a.ed = nil
+				a.set.AIScripts = false
+			})
+			checked = agentJSON(t, base, key, http.MethodPost, route, writeArgs(aiBefore, true))
+			if checked["saved"] != false || readFile(t, file) != aiAfter {
+				t.Fatal("check_only replaced the existing Pine source")
+			}
+			assertBackup()
+		})
 	}
 }
 
