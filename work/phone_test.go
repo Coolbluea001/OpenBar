@@ -1,10 +1,13 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"candle/trading"
 )
 
 func phoneApp(w, h float32) (*application, *ui.Tester) {
@@ -231,5 +234,77 @@ func TestPhoneDrawsWithAFinger(t *testing.T) {
 	tt.Frame()
 	if !a.cells[0].tracking {
 		t.Fatal("no crosshair after leaving the drawing mode")
+	}
+}
+
+// The paper bar lies on the screen with its order buttons, and one trade bar
+// shows at a time.
+func TestPhonePaperTrades(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	pick := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+	}
+	pick("更多功能")
+	pick("模拟交易")
+	for _, label := range []string{"买入", "卖出", "关闭模拟交易"} {
+		if r, ok := tt.Find(label); !ok || r.X < 0 || r.X+r.W > 393 {
+			t.Errorf("%s: at %+v, found %v", label, r, ok)
+		}
+	}
+	pick("买入")
+	if len(a.set.Paper.Acct.Positions) != 1 {
+		t.Fatalf("after 买入: %+v", a.set.Paper.Acct.Positions)
+	}
+	for _, label := range []string{"平仓", "反手"} { // words on a phone, not two crosses
+		if !tt.HasText(label) {
+			t.Errorf("the held position's %s has no word", label)
+		}
+	}
+	a.trading.Profiles = []trading.Config{{ID: "a", Default: true, Exchange: trading.Binance, Market: trading.Spot, APIKey: "k", Secret: "s"}}
+	a.trading.Config = a.trading.Profiles[0]
+	pick("更多功能")
+	pick("真实交易")
+	if !a.realTrade.On || a.set.Paper.On {
+		t.Fatalf("live on %v, paper on %v: want the live bar alone", a.realTrade.On, a.set.Paper.On)
+	}
+}
+
+// What the exchange pages and the live report offer is on the screen.
+func TestPhoneTradingPagesFit(t *testing.T) {
+	cfg := trading.Config{ID: "a", Default: true, Exchange: trading.Binance, Market: trading.Perpetual, APIKey: "k", Secret: "s"}
+	order := trading.Order{ID: "1", Symbol: "BTCUSDT", Side: "buy", Type: "limit", Amount: "0.015", Price: "79000.5", Status: "open"}
+	for name, c := range map[string]struct {
+		open  func(*application)
+		shown []string
+	}{
+		"orders": {func(a *application) {
+			a.openTrading()
+			a.trading.Config, a.trading.Tab = cfg, "orders"
+			a.syncTradingIdentity() // a change of account clears the results
+			a.trading.OrderDone, a.trading.Orders = true, []trading.Order{order}
+		}, []string{"刷新查询", "撤单"}},
+		"accounts": {func(a *application) { a.openTrading() }, []string{"关闭交易面板", "新增 API 账户"}},
+		"live report": {func(a *application) {
+			a.trading.Profiles, a.trading.Config = []trading.Config{cfg}, cfg
+			a.toggleRealTrading()
+			a.realTrade.Orders, a.realTrade.ReportOpen = []trading.Order{order}, true
+		}, []string{"关闭真实交易统计"}},
+	} {
+		a, tt := phoneApp(393, 852)
+		a.file = filepath.Join(t.TempDir(), "settings.json")
+		c.open(a)
+		a.publishUI()
+		tt.Frame()
+		tt.Frame()
+		for _, label := range c.shown {
+			if r, ok := tt.Find(label); !ok || r.X < 0 || r.X+r.W > 393 {
+				t.Errorf("%s, %s: at %+v, found %v", name, label, r, ok)
+			}
+		}
 	}
 }

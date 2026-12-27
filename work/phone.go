@@ -123,8 +123,19 @@ func (a *application) phoneMoreMenu(m *ui.Menu) {
 			a.startPicking()
 		}
 	})
-	m.Item(lang.T("模拟交易")).Checked(a.set.Paper.On).OnClick(a.togglePaper)
-	m.Item(lang.T("真实交易")).Checked(a.realTrade.On).OnClick(a.toggleRealTrading)
+	// One trade bar at a time: both lie along the chart's foot.
+	m.Item(lang.T("模拟交易")).Checked(a.set.Paper.On).OnClick(func() {
+		a.togglePaper()
+		if a.set.Paper.On && a.realTrade.On {
+			a.stopRealTrading()
+		}
+	})
+	m.Item(lang.T("真实交易")).Checked(a.realTrade.On).OnClick(func() {
+		a.toggleRealTrading()
+		if a.realTrade.On && a.set.Paper.On {
+			a.togglePaper()
+		}
+	})
 }
 
 // phoneIntervals is the row of bar sizes under the chart, within a thumb's reach.
