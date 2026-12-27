@@ -20,10 +20,8 @@ import (
 	"candle/pine"
 )
 
-// The MCP tools for the user's Pine scripts. The chart's tools read what is
-// on screen; these read the user's own code and change it, so they also ask
-// for the key in the command the settings give, and saving is off until the
-// user turns it on there.
+// The shared tools for the user's Pine scripts. MCP requires the local API
+// key; HTTP does not. Saving is off until the user allows it in settings.
 
 const (
 	maxMCPScript = 256 << 10
@@ -61,16 +59,16 @@ func (a *application) ensureLocalAPIKey() bool {
 	return true
 }
 
-// mcpScriptAccess refuses a client without the key, and one that is to save
-// while the user has not allowed it.
+// mcpScriptAccess checks the key outside HTTP and the user's save permission.
 func (a *application) mcpScriptAccess(ctx context.Context, write bool) error {
 	auth, _ := ctx.Value(mcpAuth{}).(string)
+	isHTTP, _ := ctx.Value(apiToolHTTP{}).(bool)
 	var fail error
 	err := a.callMain(ctx, func() {
 		page := lang.T("设置") + " › " + lang.T("本地接口")
 		switch {
-		case a.set.LocalAPIKey == "" || subtle.ConstantTimeCompare([]byte(auth), []byte("Bearer "+a.set.LocalAPIKey)) != 1:
-			fail = fmt.Errorf("this MCP client has no valid OpenBar key, which the script tools need. Ask the user to run `claude mcp remove openbar`, then copy the command in OpenBar's %s and run it", page)
+		case !isHTTP && (a.set.LocalAPIKey == "" || subtle.ConstantTimeCompare([]byte(auth), []byte("Bearer "+a.set.LocalAPIKey)) != 1):
+			fail = fmt.Errorf("this client has no valid OpenBar key, which the script tools need. Copy the API key or MCP command from OpenBar's %s and send Authorization: Bearer <key>", page)
 		case write && (!a.set.AIScripts || a.editing && !a.aiScriptsBefore):
 			fail = fmt.Errorf("the user has not allowed AI to change scripts. Ask them to tick “%s” in OpenBar's %s and press %s. Nothing was saved", lang.T("允许 AI 修改脚本"), page, lang.T("确认"))
 		}
