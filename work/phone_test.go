@@ -303,6 +303,9 @@ func TestPhoneTradingPagesFit(t *testing.T) {
 		a.publishUI()
 		tt.Frame()
 		tt.Frame()
+		if tt.HasText("导出 Excel") {
+			t.Errorf("%s: offers an export a phone cannot hand over", name)
+		}
 		for _, label := range c.shown {
 			if r, ok := tt.Find(label); !ok || r.X < 0 || r.X+r.W > 393 {
 				t.Errorf("%s, %s: at %+v, found %v", name, label, r, ok)

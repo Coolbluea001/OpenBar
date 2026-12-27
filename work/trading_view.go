@@ -1545,7 +1545,7 @@ func (a *application) tradeQueryView(t *ui.Theme, k palette) {
 			ui.Text(lang.T("显示全部品种的当前有效挂单")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.MinWidth(0))
 		}
 		ui.Box().Style(mygostyle.Grow(1))
-		if s.Tab == "orders" {
+		if s.Tab == "orders" && !a.phone { // no file a user can reach on a phone
 			ui.Button(lang.T("导出 Excel")).Key("trade-export-excel").Disabled(s.Busy || len(s.Orders) == 0).Label(lang.T("把当前查询到的订单导出为 Excel 文件")).OnClick(func() { a.post(func() { a.exportExchangeAPIOrdersExcel() }) })
 		}
 		ui.Button(lang.T("刷新查询")).Key("trade-refresh").Disabled(s.Busy).OnClick(func() {
