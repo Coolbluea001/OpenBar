@@ -107,6 +107,7 @@ type application struct {
 	mobile                                bool    // on iOS or Android
 	phone                                 bool    // the window is laid out as a phone's
 	phoneWatch                            bool    // a phone's screen shows the watchlist, not the chart
+	phoneDraw                             bool    // a phone's row of drawing tools is up
 	watchBand                             ui.Rect // the watchlist's band under the charts, as the last frame had it
 	clock                                 int64   // Binance's clock minus this machine's, ms
 

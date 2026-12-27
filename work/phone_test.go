@@ -182,3 +182,54 @@ func TestPhoneMoreMenuReachesTheTools(t *testing.T) {
 		}
 	}
 }
+
+// Drawing with a finger: a tool from the row under the chart, a drag for its
+// two points, however long the finger rested first, and 完成 to leave.
+func TestPhoneDrawsWithAFinger(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+	}
+	click("更多功能")
+	click("画图")
+	click("趋势线")
+	offset := a.cells[0].view.offset
+	tt.FingerDown(ui.Point{X: 80, Y: 400})
+	tt.Advance(time.Second)
+	tt.FingerMove(ui.Point{X: 150, Y: 360})
+	tt.FingerMove(ui.Point{X: 240, Y: 300})
+	tt.FingerUp(ui.Point{X: 240, Y: 300})
+	tt.Frame()
+	ds := a.set.Drawings["BTCUSDT"]
+	if len(ds) != 1 || ds[0].Kind != "trend" || ds[0].Pts[0] == ds[0].Pts[1] {
+		t.Fatalf("after a drag with the trend line: %+v", ds)
+	}
+	if a.cells[0].tracking || a.cells[0].view.offset != offset {
+		t.Fatalf("tracking %v, offset %v from %v: the drag was not the line's", a.cells[0].tracking, a.cells[0].view.offset, offset)
+	}
+	// A finger 12 DIPs off the line still takes it.
+	a.sel = 0
+	tt.FingerDown(ui.Point{X: 160, Y: 362})
+	tt.FingerUp(ui.Point{X: 160, Y: 362})
+	tt.Frame()
+	if a.sel != ds[0].ID {
+		t.Fatalf("a tap beside the line selected %d, want %d", a.sel, ds[0].ID)
+	}
+	click("完成")
+	if _, up := tt.Find("完成"); up || a.tool != "" || a.sel != 0 {
+		t.Fatalf("after 完成: row still up %v, tool %q, selected %d", up, a.tool, a.sel)
+	}
+	// The long press is the crosshair's again.
+	tt.FingerDown(ui.Point{X: 220, Y: 330})
+	tt.Advance(time.Second)
+	tt.FingerUp(ui.Point{X: 220, Y: 330})
+	tt.Frame()
+	if !a.cells[0].tracking {
+		t.Fatal("no crosshair after leaving the drawing mode")
+	}
+}

@@ -127,6 +127,9 @@ func (a *application) drawingDialog(t *ui.Theme, k palette) {
 		height := func() float32 { return min(600, size.Get().Height-48) }
 
 		panel.Style(mygostyle.Width(540), mygostyle.MaxHeight(height), mygostyle.Radius(10), mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Shadow(mygostyle.BoxShadow{Y: 12, Blur: 40, Color: mygostyle.RGBA(0, 0, 0, 0.35)})).Label(lang.F("%s 设置", lang.T(tool.label)))
+		if a.phone {
+			panel.Style(mygostyle.Width(func() float32 { return size.Get().Width - 16 }))
+		}
 		drawTabValue := ui.NewSignal(a.drawTab)
 		reset := ui.NewSignal(0)
 		type pageShape struct {
@@ -404,9 +407,13 @@ func (a *application) fibSettings(t *ui.Theme, k palette, d *drawing, key func(s
 	}
 	section(t, "档位")
 	id := d.ID
-	half := (len(d.Levels) + 1) / 2
+	cols := 2
+	if a.phone {
+		cols = 1
+	}
+	half := (len(d.Levels) + cols - 1) / cols
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(18)).Children(func() {
-		for col0 := range 2 {
+		for col0 := range cols {
 			ui.Column().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.Gap(4)).Children(func() {
 				for i := col0 * half; i < min((col0+1)*half, len(d.Levels)); i++ {
 					lv := &d.Levels[i]

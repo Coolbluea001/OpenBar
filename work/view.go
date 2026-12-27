@@ -866,7 +866,8 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			a.publishUI()
 		}
 	}
-	if a.phone {
+	inking := a.phone && a.phoneDraw // a finger resting before it drags a line is no long press
+	if a.phone && !inking {
 		// As TradingView's app: a finger held still puts the crosshair up,
 		// which the finger then moves without panning, until a tap.
 		box.OnLongPress(func() {
@@ -941,8 +942,9 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			box.Repaint()
 			return took
 		})
-	}).
-		ContextMenu(func(m *ui.Menu) {
+	})
+	if !inking {
+		box.ContextMenu(func(m *ui.Menu) {
 			// While drawing or measuring, a right-click only goes back to the
 			// cursor, as in TradingView: a menu left empty does not open.
 			if a.tool != "" || cl.creating != nil || cl.ruler.state == rulerFollows {
@@ -962,24 +964,25 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				}
 				a.chartMenu(m, price, hx, hy)
 			})
-		}).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			a.on(cl, func() {
-				a.bounds = r
-				if a.glideStep(p.Now(), p.ReduceMotion()) {
-					p.RepaintNext()
-				}
-				var next barCountdown
-				a.drawChart(p, r, k, hx, hy, over, &next)
-				if timer != next {
-					timer = next
-					countdownAxis.Repaint()
-				}
-			})
-			if dot {
-				pointerDot(p, r.X+hx, r.Y+hy, k)
+		})
+	}
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		a.on(cl, func() {
+			a.bounds = r
+			if a.glideStep(p.Now(), p.ReduceMotion()) {
+				p.RepaintNext()
+			}
+			var next barCountdown
+			a.drawChart(p, r, k, hx, hy, over, &next)
+			if timer != next {
+				timer = next
+				countdownAxis.Repaint()
 			}
 		})
+		if dot {
+			pointerDot(p, r.X+hx, r.Y+hy, k)
+		}
+	})
 	countdownAxis = ui.Box().Key("bar-countdown").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Right(0), mygostyle.Width(axisW)).IgnoreInput(true)
 	countdownAxis.Draw(func(p *ui.Painter, r ui.Rect) {
 		if timer.deadline == 0 {

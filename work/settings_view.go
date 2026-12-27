@@ -326,7 +326,7 @@ const checkW = 24
 func row(name string, controls func()) {
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Text(lang.T(name)).Style(s.FontSize(13), s.Width(150), s.NoShrink(true))
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(controls)
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(controls)
 	})
 }
 

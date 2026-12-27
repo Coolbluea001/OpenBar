@@ -26,8 +26,9 @@ func (a *application) onPhone(size ui.Size) bool {
 }
 
 func (a *application) phoneShell(sk skin, chart func()) {
-	type screen struct{ watch, wide bool }
-	shown := modelValue(a, func() screen { return screen{a.phoneWatch, a.winW >= phoneSide} })
+	// Drawing builds the chart again, without the long press and the menu.
+	type screen struct{ watch, wide, draw bool }
+	shown := modelValue(a, func() screen { return screen{a.phoneWatch, a.winW >= phoneSide, a.phoneDraw} })
 	ui.DynamicOn(shown.Get, func(s screen) {
 		if s.watch {
 			sk.region(a.phoneWatchPage)
@@ -35,7 +36,10 @@ func (a *application) phoneShell(sk skin, chart func()) {
 		}
 		sk.region(func(t *ui.Theme, k palette) { a.phoneHeader(t, k, s.wide) })
 		chart()
-		if !s.wide { // turned on its side, the bar sizes go in the header
+		switch {
+		case s.draw:
+			sk.region(a.phoneDrawRow)
+		case !s.wide: // turned on its side, the bar sizes go in the header
 			sk.region(a.phoneIntervals)
 		}
 	})
@@ -102,6 +106,7 @@ var phoneMoreIcon = svg("<circle cx='3' cy='8' r='1.3' fill='currentColor'/><cir
 // phoneMoreMenu is what a phone's header has no room to show: the desktop top
 // bar's other tools.
 func (a *application) phoneMoreMenu(m *ui.Menu) {
+	m.Item(lang.T("画图")).OnClick(a.startPhoneDraw)
 	m.Item(lang.T("价格警报")).OnClick(func() { a.openAlerts(0) })
 	r := &a.replay
 	replay := "回放"

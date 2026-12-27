@@ -368,18 +368,19 @@ const hitTolerance = 6
 
 // hits reports whether x, y is on d.
 func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
+	tol := hitTolerance + a.reach()
 	x0, y0 := m.xy(d.Pts[0])
-	near := func(x0, y0, x1, y1 float32) bool { return distSeg(x, y, x0, y0, x1, y1) <= hitTolerance }
+	near := func(x0, y0, x1, y1 float32) bool { return distSeg(x, y, x0, y0, x1, y1) <= tol }
 	inside := func(x0, y0, x1, y1 float32) bool {
-		return x >= min(x0, x1)-hitTolerance && x <= max(x0, x1)+hitTolerance && y >= min(y0, y1)-hitTolerance && y <= max(y0, y1)+hitTolerance
+		return x >= min(x0, x1)-tol && x <= max(x0, x1)+tol && y >= min(y0, y1)-tol && y <= max(y0, y1)+tol
 	}
 	switch d.Kind {
 	case "hline":
-		return math.Abs(float64(y-y0)) <= hitTolerance
+		return math.Abs(float64(y-y0)) <= float64(tol)
 	case "hray":
-		return x >= x0-hitTolerance && math.Abs(float64(y-y0)) <= hitTolerance
+		return x >= x0-tol && math.Abs(float64(y-y0)) <= float64(tol)
 	case "vline":
-		return math.Abs(float64(x-x0)) <= hitTolerance
+		return math.Abs(float64(x-x0)) <= float64(tol)
 	case "avwap":
 		return a.hitAVWAP(m, d, x, y)
 	case "text", "arrow_up", "arrow_down":
@@ -454,11 +455,11 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 			x0, y0 = x1, y1
 		}
 		l, r := fibSpan(m, d, 0, m.w)
-		if x < l-hitTolerance || x > r+hitTolerance {
+		if x < l-tol || x > r+tol {
 			return false
 		}
 		for _, lv := range fibLevels(d) {
-			if !lv.Off && math.Abs(float64(y-m.y(fibPrice(d, lv.V)))) <= hitTolerance {
+			if !lv.Off && math.Abs(float64(y-m.y(fibPrice(d, lv.V)))) <= float64(tol) {
 				return true
 			}
 		}
@@ -659,7 +660,7 @@ func (a *application) gripAt(m mapper, d *drawing, x, y float32) int {
 		}
 	}
 	gs := grips(d)
-	at, best := -1, float64(handleRadius+3)
+	at, best := -1, float64(handleRadius+3+a.reach())
 	for i, g := range gs {
 		if g.T == gripMid {
 			continue
