@@ -1192,15 +1192,12 @@ func holdPrices(sc *prices, shown prices) bool {
 var olderPause = 5 * time.Second
 
 // loadOlder fetches the page before the first bar once the view nears it, or
-// while the backtest's range needs it; not in a replay, whose cut counts from
-// the first bar.
+// while the backtest's range needs it.
 func (a *application) loadOlder() {
-	if !a.replay.active {
-		a.loadOlderCompares()
-	}
+	a.loadOlderCompares()
 	bars, _ := a.displayBars()
 	n := len(bars)
-	if n == 0 || a.replay.active || a.loading || a.older || a.atStart || a.plotW <= 0 || time.Since(a.olderFailed) < olderPause {
+	if n == 0 || a.loading || a.older || a.atStart || a.plotW <= 0 || time.Since(a.olderFailed) < olderPause {
 		return
 	}
 	v := a.view
@@ -1217,8 +1214,9 @@ func (a *application) loadOlder() {
 				return
 			}
 			a.on(c, func() {
-				if len(a.bars) == 0 || a.bars[0].T != end+1 {
+				if live := a.live(); len(live) == 0 || live[0].T != end+1 {
 					a.older = false
+					a.restoreReplay()
 					a.historyChanged()
 					return
 				}
@@ -1229,15 +1227,14 @@ func (a *application) loadOlder() {
 	})
 }
 
-// olderCame puts the page before the first bar in front of it.
+// olderCame puts the page before the first bar in front of it, a replay's cut
+// moving along.
 func (a *application) olderCame(got []market.Bar, err error) {
 	a.older = false
 	if err == nil || len(got) > 0 {
 		defer a.historyChanged()
 	}
-	if a.replay.active { // asked before the cut: asked again after the replay
-		return
-	}
+	defer a.restoreReplay() // one that waited for the page
 	if err != nil {
 		a.olderFailed = time.Now()
 		a.olderFails++
@@ -1249,8 +1246,8 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		a.olderFails = 0
 	}
 	a.atStart = err == nil && len(got) < fullPageBars
-	if len(a.bars) > 0 {
-		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= a.bars[0].T })]
+	if live := a.live(); len(live) > 0 {
+		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= live[0].T })]
 	}
 	if len(got) == 0 {
 		return
@@ -1268,9 +1265,15 @@ func (a *application) olderCame(got []market.Bar, err error) {
 			pinRenko = false
 		}
 	}
-	a.bars = append(got, a.bars...)
+	if r := &a.replay; r.active {
+		r.full = slices.Concat(got, r.full)
+		r.cut += len(got)
+	}
+	if !a.replay.active || len(a.bars) > 0 { // a replay not reached back to yet shows none
+		a.bars = slices.Concat(got, a.bars)
+	}
 	if a.share != nil {
-		a.feedPage = &feedPage{bars: a.bars}
+		a.feedPage = &feedPage{bars: a.live()}
 	}
 	if pinRenko {
 		if after, _ := a.displayBars(); len(after) > 0 {
