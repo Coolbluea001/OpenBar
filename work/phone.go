@@ -89,7 +89,37 @@ func (a *application) phoneHeader(t *ui.Theme, k palette, wide bool) {
 		}
 		ui.DynamicOn(modelValue(a, func() string { return a.set.Chart.Type }).Get, func(string) { a.chartTypeButton(t, k) })
 		a.indicatorsButton(t, k)
+		more := ui.ButtonBase().Key("phone-more").Style(mygostyle.Width(40), mygostyle.Height(40), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6)).Label(lang.T("更多功能"))
+		more.Children(func() {
+			ui.Icon(phoneMoreIcon).Style(mygostyle.Width(20), mygostyle.Height(20), mygostyle.TextColor(t.Text))
+		})
+		more.PopoverMenuButton(a.phoneMoreMenu)
 	})
+}
+
+var phoneMoreIcon = svg("<circle cx='3' cy='8' r='1.3' fill='currentColor'/><circle cx='8' cy='8' r='1.3' fill='currentColor'/><circle cx='13' cy='8' r='1.3' fill='currentColor'/>")
+
+// phoneMoreMenu is what a phone's header has no room to show: the desktop top
+// bar's other tools.
+func (a *application) phoneMoreMenu(m *ui.Menu) {
+	m.Item(lang.T("价格警报")).OnClick(func() { a.openAlerts(0) })
+	r := &a.replay
+	replay := "回放"
+	if r.active || r.picking {
+		replay = "退出回放"
+	}
+	m.Item(lang.T(replay)).Disabled(len(a.live()) < 2).OnClick(func() {
+		switch {
+		case r.picking:
+			a.cancelPicking()
+		case r.active:
+			a.exitReplay()
+		default:
+			a.startPicking()
+		}
+	})
+	m.Item(lang.T("模拟交易")).Checked(a.set.Paper.On).OnClick(a.togglePaper)
+	m.Item(lang.T("真实交易")).Checked(a.realTrade.On).OnClick(a.toggleRealTrading)
 }
 
 // phoneIntervals is the row of bar sizes under the chart, within a thumb's reach.

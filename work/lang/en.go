@@ -2058,6 +2058,7 @@ var en = map[string]string{
 	"止损要在亏损一侧，止盈要在盈利一侧": "The stop loss goes on the losing side, the take profit on the winning side",
 	"初始资金要是正数":          "The initial balance must be a positive number",
 	"模拟交易":              "Paper trading",
+	"更多功能":              "More",
 	"杠杆与初始资金":           "Leverage and initial balance",
 	"切过去":               "Go there",
 	"切到账户品种":            "Show the market of this account",

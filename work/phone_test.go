@@ -159,3 +159,26 @@ func TestPhoneSizeArrivingLate(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoneMoreMenuReachesTheTools(t *testing.T) {
+	for label, opened := range map[string]func(*application) bool{
+		"价格警报": func(a *application) bool { return a.alertsOpen },
+		"回放":   func(a *application) bool { return a.replay.picking },
+		"模拟交易": func(a *application) bool { return a.set.Paper.On },
+		"真实交易": func(a *application) bool { return a.trading.Open }, // with no API set up, its page
+	} {
+		a, tt := phoneApp(393, 759)
+		if err := tt.Click("更多功能"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if err := tt.Click(label); err != nil {
+			t.Errorf("%s: %v", label, err)
+			continue
+		}
+		tt.Frame()
+		if !opened(a) {
+			t.Errorf("%s: picked in the menu, nothing opened", label)
+		}
+	}
+}
