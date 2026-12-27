@@ -177,7 +177,7 @@ func (a *application) lineLevelText(t *ui.Theme, k palette, al priceAlert) {
 		l, why := a.alertLine(&al)
 		switch {
 		case why != "" && l.bar.t != 0: // it has a chart, but ends short
-			return lang.T("画线没到最新 K 线，向右延长后才会触发")
+			return lang.T("画线没到最新 K 线，向右延伸后才会触发")
 		case why != "":
 			return why
 		}

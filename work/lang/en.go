@@ -2715,7 +2715,7 @@ var en = map[string]string{
 	"画线已删除":                "Line deleted",
 	"等待图表":                 "Waiting for a chart",
 	"画线没到最新 K 线":           "Line has ended",
-	"画线没到最新 K 线，向右延长后才会触发": "Line has ended: extend it right to be alerted",
+	"画线没到最新 K 线，向右延伸后才会触发": "Line has ended: extend it right to be alerted",
 	"现在 %s":                "Now %s",
 	"按这个品种 %s 图上的画线算，没开就按它开着的别的图；都没开时不检查。": "Follows the line on this symbol's %s chart, or on another open chart of it; not checked while none is open.",
 }
