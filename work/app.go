@@ -324,6 +324,7 @@ type application struct {
 	alertPrev       map[string]float64
 	indAlertPrev    map[int64]float64
 	indAlertSeen    map[int64]bool
+	alertBars       map[int64]alertBar
 	evaluatedAlerts []priceAlert
 	indAlertSeries  map[int64][]*series
 	alertID         int64
@@ -419,13 +420,14 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		quotes:         map[string]market.Ticker{},
 		ptTimes:        map[string]*string{},
 		feeds:          map[string]*sharedFeed{},
-		nextID:         maxDrawingID(set.Drawings),
+		nextID:         maxDrawingID(set.Drawings, set.Alerts),
 		alertID:        maxAlertID(set.Alerts),
 		noteID:         maxNoteID(set.Notes),
 		alertPrev:      map[string]float64{},
 		liqs:           map[string]*liqFeed{},
 		indAlertPrev:   map[int64]float64{},
 		indAlertSeen:   map[int64]bool{},
+		alertBars:      map[int64]alertBar{},
 		indAlertSeries: map[int64][]*series{},
 		webhookHTTP:    &http.Client{Timeout: 15 * time.Second},
 		scripts:        newScriptFetcher(),
@@ -502,7 +504,12 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	return a
 }
 
-func maxDrawingID(all map[string][]drawing) (id int64) {
+// maxDrawingID is the newest drawing's ID, that of a deleted line an alert
+// still names too, for no new drawing to take its place.
+func maxDrawingID(all map[string][]drawing, alerts []priceAlert) (id int64) {
+	for _, al := range alerts {
+		id = max(id, al.Drawing)
+	}
 	for _, ds := range all {
 		for _, d := range ds {
 			id = max(id, d.ID)

@@ -235,9 +235,7 @@ func drawingLineMetrics(m mapper, from, to point) *apiDrawingLineMetrics {
 	if span != 0 {
 		slope := (to.P - from.P) / span
 		out.SlopePerBar = drawingMetricNumber(slope)
-		fraction := (m.idx(end) - m.idx(from.T)) / span
-		start, finish := m.ax.t(from.P), m.ax.t(to.P)
-		out.Time, out.Value = end, m.ax.price(start+(finish-start)*fraction)
+		out.Time, out.Value = end, m.lineAt(from, to, end)
 	}
 	if !finiteDrawingNumbers(out.Value) {
 		return nil

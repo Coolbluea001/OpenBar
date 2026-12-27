@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -298,6 +299,8 @@ func (a *application) treeAlerts(t *ui.Theme, k palette, changed func()) {
 				state = lang.F("已触发 %s", a.alertTime(al.TriggeredAt))
 			case !al.Active:
 				state = lang.T("已暂停")
+			default:
+				state = cmp.Or(a.lineTrouble(&al), state)
 			}
 			if n := len(al.And.list()); n > 0 {
 				state = lang.F("并且还有 %d 个条件", n) + " · " + state
