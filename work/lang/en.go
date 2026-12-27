@@ -1808,7 +1808,6 @@ var en = map[string]string{
 	"数据源最早只有 %s 的 K 线，回测从这天开始":                 "The data source has no bars before %s, so the backtest starts there",
 	"一次回测最多下载 %d 根 K 线，回测从 %s 开始；要看更久可换大一点的周期": "A backtest downloads at most %d bars, so this one starts on %s; use a longer interval to go further back",
 	"历史 K 线没下载下来，回测从 %s 开始；重新选一次区间再试":          "The older bars could not be downloaded, so the backtest starts on %s; pick the range again to retry",
-	"回放中不下载历史 K 线，回测从 %s 开始":                   "Historical bars are not downloaded during a replay, so the backtest starts on %s",
 	"点击任意一笔跳转到图表并高亮，再点一次取消":                    "Click a trade to jump to it and highlight it; click it again to clear",
 	"信号": "Signal",
 	"当前 K 线范围内还没有产生完整平仓交易": "No completed round-trip trades in the loaded bar range yet",
