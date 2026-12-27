@@ -366,6 +366,8 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 
 个人开源项目未购置商业代码签名证书。macOS 请先把 `OpenBar.app` 拖入「应用程序」，再到「系统设置 › 隐私与安全性」点击「仍要打开」，或执行 `xattr -dr com.apple.quarantine /Applications/OpenBar.app`；Windows 点击「更多信息」再点「仍要运行」即可。
 
+如果 Windows Defender 把 `OpenBar.exe` 报成 `Wacatac.B!ml` 之类的木马：结尾的 `!ml` 表示这是机器学习模型的判断，没有签名的新程序容易被误判。先别急着放行，核对一下文件：在 PowerShell 里运行 `Get-FileHash OpenBar.exe`，结果应与 [Releases](https://github.com/margbug01/OpenBar/releases) 页面上该版本 `OpenBar.exe` 旁的 SHA-256 一致。不一致就不要运行，删掉后到 Releases 重新下载；一致但仍被拦截，请开 issue 告诉我们版本号和病毒库版本。
+
 </details>
 
 <details>

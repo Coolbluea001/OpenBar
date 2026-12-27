@@ -314,6 +314,8 @@ Place `.pine` files in `%APPDATA%\OpenBar\indicators` (Windows), `~/Library/Appl
 
 OpenBar is an MIT-licensed personal project without commercial code-signing certificates. On macOS, drag `OpenBar.app` into **Applications**, open **System Settings › Privacy & Security**, and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/OpenBar.app`). On Windows, click **More info** then **Run anyway**.
 
+If Windows Defender reports `OpenBar.exe` as a trojan such as `Wacatac.B!ml`: the `!ml` ending means a machine-learning model made the call, and new unsigned programs are prone to false alarms. Check the file before allowing it. Run `Get-FileHash OpenBar.exe` in PowerShell and compare the result with the SHA-256 shown beside that version's `OpenBar.exe` on the [Releases](https://github.com/margbug01/OpenBar/releases) page. If they differ, do not run it: delete it and download it again from Releases. If they match and it is still blocked, open an issue with the version and your Defender definitions' version.
+
 </details>
 
 <details>
