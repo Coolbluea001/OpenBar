@@ -1189,7 +1189,7 @@ func tradeHeading(t *ui.Theme, title, hint string) {
 func tradeField(t *ui.Theme, name string, controls func()) {
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(36), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
 		ui.Text(lang.T(name)).Style(mygostyle.FontSize(12.5), mygostyle.TextColor(t.TextMuted), mygostyle.Width(96), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
-		ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(controls)
+		ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Wrap(narrow()), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(controls)
 	})
 }
 

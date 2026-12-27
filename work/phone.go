@@ -189,6 +189,10 @@ func (a *application) showPhoneWatch(watch bool) {
 	a.publishUI()
 }
 
+// narrow is whether the window is as narrow as a phone held upright, where a
+// form's controls take another line rather than run off the side.
+func narrow() bool { return ui.Current().Size().Peek().Width < phoneSide }
+
 // dialogSize sizes a dialog's panel w by h at most, inside the window's
 // margins, its corners rounded by radius; on a phone it covers the screen.
 func (a *application) dialogSize(panel ui.Element, size ui.Reader[ui.Size], w, h, radius float32) {

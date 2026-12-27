@@ -326,7 +326,7 @@ const checkW = 24
 func row(name string, controls func()) {
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Text(lang.T(name)).Style(s.FontSize(13), s.Width(150), s.NoShrink(true))
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(controls)
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(narrow()), s.Gap(8), s.Align(s.Center)).Children(controls)
 	})
 }
 
@@ -363,13 +363,17 @@ func (a *application) dropdown(key string, opts []option, cur string, set func(s
 	for i, o := range opts {
 		labels[i] = lang.T(o.label)
 	}
-	return ui.Select(selected, labels).OnChange(func() {
+	sel := ui.Select(selected, labels).OnChange(func() {
 		if i := slices.Index(labels, selected.Peek()); i >= 0 {
 			set(opts[i].key)
 			a.publishUI()
 			a.cell.repaintData()
 		}
-	}).Key(key).Style(s.Width(240), s.Shrink(1), s.MinWidth(0)).Label(lang.T(key))
+	}).Key(key).Style(s.Width(240)).Label(lang.T(key))
+	if narrow() { // a phone's row is narrower than the list's least width
+		sel.Style(s.Shrink(1), s.MinWidth(0))
+	}
+	return sel
 }
 
 // well follows the effective color, including inherited defaults.
