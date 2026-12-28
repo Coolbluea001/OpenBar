@@ -1877,6 +1877,9 @@ func (a *application) paramControl(kind *indKind, ind *indicator, id string, j i
 			ind.Params[j] = pine.Pack(h.R, h.G, h.B, h.A)
 		}).Label(label)
 	default:
+		if !alone {
+			narrow = 144 // the field's own width, and the − and + beside it
+		}
 		paramsValue := ui.NewSignal(ind.Params[j])
 		ui.NumberInput(paramsValue, pd.lo, pd.hi, pd.step).OnChange(func() { ind.Params[j] = paramsValue.Peek(); a.refreshIndicator() }).Key(key).Style(mygostyle.Width(narrow), mygostyle.NoShrink(true)).Label(label)
 	}

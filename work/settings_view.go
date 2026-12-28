@@ -294,11 +294,12 @@ func sectionNote(t *ui.Theme, title string) {
 // checkW is how far a dependent check box sits under the one that controls it.
 const checkW = 24
 
-// row is a setting: its name, and the controls beside it.
+// row is a setting: its name, and the controls beside it, which wrap where
+// they are too long for the dialog.
 func row(name string, controls func()) {
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Text(lang.T(name)).Style(s.FontSize(13), s.Width(150), s.NoShrink(true))
-		ui.Row().Style(s.Grow(1), s.Gap(8), s.Align(s.Center)).Children(controls)
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(controls)
 	})
 }
 
