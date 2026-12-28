@@ -950,7 +950,7 @@ func (st *strategyState) finalize(bars []market.Bar, env Env, prev *StrategyResu
 	default:
 		pf = st.grossProfit / st.grossLoss
 	}
-	sharpe := computeSharpe(st.returnCount, st.returnSum, st.returnSquares, env.IntervalMs)
+	sharpe := computeSharpe(st.returnCount, st.returnSum, st.returnSquares, barsPerYear(bars, env.TradeFrom, env.IntervalMs))
 	// A retained result must keep its published equity history. Share the
 	// immutable prefix on append; fork it only if a published value changed.
 	var curve []float64
@@ -994,7 +994,7 @@ func (st *strategyState) finalize(bars []market.Bar, env Env, prev *StrategyResu
 }
 
 // computeSharpe calculates the annualized Sharpe ratio from per-bar equity returns.
-func computeSharpe(count int, sum, sumSq float64, intervalMs int64) float64 {
+func computeSharpe(count int, sum, sumSq, perYear float64) float64 {
 	if count < 2 {
 		return 0
 	}
@@ -1004,12 +1004,27 @@ func computeSharpe(count int, sum, sumSq float64, intervalMs int64) float64 {
 		return 0
 	}
 	stdR := math.Sqrt(variance)
-	barsPerYear := 252.0
-	if intervalMs > 0 {
-		const yearMs = 365.0 * 24.0 * 3600.0 * 1000.0
-		barsPerYear = yearMs / float64(intervalMs)
+	return (meanR / stdR) * math.Sqrt(perYear)
+}
+
+// barsPerYear is how many bars a year of this market has, counted over the
+// bars traded on: a share has none at night, on weekends and on holidays.
+// Under 30 days one weekend more or less would change the count too much, so
+// there the market is taken to be always open.
+func barsPerYear(bars []market.Bar, tradeFrom int, intervalMs int64) float64 {
+	const dayMs = 24 * 3600 * 1000
+	const yearMs = 365.0 * dayMs
+	// The first return is from the bar before to the first one traded on.
+	first, last := max(tradeFrom-1, 0), len(bars)-1
+	if first < last {
+		if span := bars[last].T - bars[first].T; span >= 30*dayMs {
+			return yearMs / (float64(span) / float64(last-first))
+		}
 	}
-	return (meanR / stdR) * math.Sqrt(barsPerYear)
+	if intervalMs > 0 {
+		return yearMs / float64(intervalMs)
+	}
+	return 252
 }
 
 // --- Pine compiler bindings for strategy() and strategy.* ---
