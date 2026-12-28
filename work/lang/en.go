@@ -2038,7 +2038,7 @@ var en = map[string]string{
 	// Carrying the setup to other machines: see bundle.go.
 	"同步":   "Sync",
 	"配置文件": "Config file",
-	"自选、版面、指标模板、画线、警报、笔记和自己的指标脚本存成一个文件，在另一台电脑上导入。快期账号和本地接口留在这台电脑上。": "Save watchlists, workspaces, indicator templates, drawings, alerts, notes and your own indicator scripts in one file to import on another computer. The Shinnytech account and the local API stay on this computer.",
+	"自选、版面、指标模板、画线、警报、笔记和自己的指标脚本存成一个文件，在另一台电脑上导入。账号、密钥、代理、Webhook 地址和本地接口留在这台电脑上。": "Save watchlists, workspaces, indicator templates, drawings, alerts, notes and your own indicator scripts in one file to import on another computer. Accounts, keys, the proxy, webhook addresses and the local API stay on this computer.",
 	"导出配置…":     "Export config…",
 	"导入配置…":     "Import config…",
 	"导出配置":      "Export config",

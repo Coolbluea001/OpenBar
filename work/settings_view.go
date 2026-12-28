@@ -755,7 +755,7 @@ func (a *application) syncPage(t *ui.Theme, k palette) {
 
 func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 	section(t, "配置文件")
-	sectionNote(t, "自选、版面、指标模板、画线、警报、笔记和自己的指标脚本存成一个文件，在另一台电脑上导入。快期账号和本地接口留在这台电脑上。")
+	sectionNote(t, "自选、版面、指标模板、画线、警报、笔记和自己的指标脚本存成一个文件，在另一台电脑上导入。账号、密钥、代理、Webhook 地址和本地接口留在这台电脑上。")
 	ui.Row().Style(s.Gap(8)).Children(func() {
 		ui.Button(lang.T("导出配置…")).OnClick(func() {
 			a.exportBundle()
