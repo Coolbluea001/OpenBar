@@ -3,6 +3,7 @@ package market
 import (
 	"cmp"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -361,6 +362,23 @@ func (l *twBars) takeDay(q twQuote) []Bar {
 	}
 	l.bars = []Bar{b}
 	return []Bar{b}
+}
+
+//go:embed taiwan_symbols.txt
+var taiwanSymbols string
+
+// TaiwanKnown are the shares and funds of the two lists on 2026-12-28, for
+// when they do not come: the exchanges' servers turn away who asks often.
+func TaiwanKnown() []Instrument {
+	var out []Instrument
+	for line := range strings.Lines(taiwanSymbols) {
+		id, name, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		ex, code, _ := strings.Cut(id, ":")
+		in := twStock(ex, code)
+		in.Name, in.Alias = name, Simplified(name)
+		out = append(out, in)
+	}
+	return out
 }
 
 // TaiwanList downloads the two exchanges' lists of what they trade, and keeps

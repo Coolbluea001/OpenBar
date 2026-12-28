@@ -644,6 +644,22 @@ func TestTaiwan(t *testing.T) {
 	}
 }
 
+// With the exchanges' lists away, the ones OpenBar has of its own are there.
+func TestTaiwanListAway(t *testing.T) {
+	a := testApp()
+	a.spawn = func(f func()) { f() }
+	a.loadStocks()
+	if hits := a.findings("鴻海", 5); len(hits) == 0 || hits[0].Symbol != "TWSE:2317" || a.taiwan.failed.IsZero() {
+		t.Fatalf("鴻海: %v, the list failed at %v", hits, a.taiwan.failed)
+	}
+	a.taiwan.fetch = func(context.Context) ([]byte, error) { return os.ReadFile("market/testdata/taiwan_list.json") }
+	a.taiwan.failed = time.Now().Add(-time.Hour)
+	a.loadStocks()
+	if len(a.taiwan.list) != 10 || !a.taiwan.failed.IsZero() {
+		t.Errorf("then come: %d of them", len(a.taiwan.list))
+	}
+}
+
 func TestTaiwanOnTheChart(t *testing.T) {
 	t.Cleanup(func() { lang.Set("") })
 	for l, want := range map[string][]string{

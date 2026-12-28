@@ -5,7 +5,7 @@
 //	go run tools/hant.go
 //
 // run at the root after texts were added to work/lang/en.go. It turns each text
-// there into Taiwan's by tools/hant_words.txt, then by OpenCC's dictionaries
+// there, and the names of stocks and coins the app has, into Taiwan's by tools/hant_words.txt, then by OpenCC's dictionaries
 // (Apache License 2.0), which it downloads, and writes work/lang/hant.go. A
 // word that comes out wrong is put right in tools/hant_words.txt.
 package main
@@ -37,7 +37,9 @@ type dict struct {
 	most  int
 }
 
-func read(r io.Reader) dict {
+// read reads a dictionary, the first of the words OpenCC's have, a space
+// between them, for each.
+func read(r io.Reader, several bool) dict {
 	data, err := io.ReadAll(r)
 	check(err)
 	d := dict{words: map[string]string{}}
@@ -46,7 +48,9 @@ func read(r io.Reader) dict {
 		if !ok || strings.HasPrefix(line, "#") {
 			continue
 		}
-		to, _, _ = strings.Cut(to, " ")
+		if several {
+			to, _, _ = strings.Cut(to, " ")
+		}
 		d.words[from], d.most = to, max(d.most, utf8.RuneCountInString(from))
 	}
 	return d
@@ -59,7 +63,7 @@ func fetch(name string) dict {
 	if res.StatusCode != http.StatusOK {
 		log.Fatal(name, ": ", res.Status)
 	}
-	return read(res.Body)
+	return read(res.Body, true)
 }
 
 // at is the longest word of d that s starts with.
@@ -89,7 +93,7 @@ func main() {
 	log.SetFlags(0)
 	f, err := os.Open("tools/hant_words.txt")
 	check(err)
-	ours := read(f)
+	ours := read(f, false)
 	phrases, chars := fetch("STPhrases.txt"), fetch("STCharacters.txt")
 	taiwan, variants := fetch("TWPhrases.txt"), fetch("TWVariants.txt")
 	variants.words["臺"] = "台"
@@ -119,14 +123,18 @@ func main() {
 				continue
 			}
 			between := rest(string(s[from:i])) + to
-			if out.Len() == 0 {
+			if out.Len() == 0 && !strings.HasPrefix(text, " ") {
 				between = strings.TrimLeft(between, " ")
 			}
 			out.WriteString(between)
 			i += n
 			from = i
 		}
-		return strings.ReplaceAll(out.String()+rest(string(s[from:])), "  ", " ")
+		done := out.String() + rest(string(s[from:]))
+		if !strings.Contains(text, "  ") { // the spaces around Enter, where there was one already
+			done = strings.ReplaceAll(done, "  ", " ")
+		}
+		return done
 	}
 
 	files, err := filepath.Glob("work/lang/en*.go")
@@ -141,6 +149,20 @@ func main() {
 					if s, err := strconv.Unquote(lit.Value); err == nil && strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
 						words[s] = hant(s)
 					}
+				}
+			}
+			return true
+		})
+	}
+	for _, name := range []string{"work/market/usdir.go", "work/market/zhnames.go", "work/market/tvscan.go"} {
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		check(err)
+		ast.Inspect(file, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				s, _ := strconv.Unquote(lit.Value)
+				s, _, _ = strings.Cut(s, " ") // the first name is the one shown
+				if strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+					words[s] = hant(s)
 				}
 			}
 			return true

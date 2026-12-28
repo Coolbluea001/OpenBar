@@ -430,7 +430,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		moex: stockDir{file: "moex-symbols.json", parse: market.ParseMOEXList,
 			fetch: func(ctx context.Context) ([]byte, error) { return market.MOEXList(ctx, bin.HTTP) }},
 		taiwan: stockDir{file: "taiwan-symbols.json", parse: market.ParseTaiwanList,
-			fetch: func(ctx context.Context) ([]byte, error) { return market.TaiwanList(ctx, bin.HTTP) }},
+			fetch: func(ctx context.Context) ([]byte, error) { return market.TaiwanList(ctx, bin.HTTP) }, known: market.TaiwanKnown},
 		saudi: stockDir{file: "tadawul-symbols.json", parse: market.ParseTadawulList,
 			fetch: func(ctx context.Context) ([]byte, error) { return market.TadawulList(ctx, bin.HTTP) }},
 		bqFetch:        func(ctx context.Context) ([]byte, error) { return market.BiquoteList(ctx, bin.HTTP) },
@@ -1500,6 +1500,7 @@ type stockDir struct {
 	file    string // its copy's name in the cache folder
 	fetch   func(context.Context) ([]byte, error)
 	parse   func([]byte) ([]market.Instrument, error)
+	known   func() []market.Instrument // what is shown until it comes, nil for nothing
 	list    []market.Instrument
 	byID    map[string]int // where in list each ID is
 	loading bool
@@ -1521,11 +1522,11 @@ func (a *application) stockDirs() []*stockDir {
 // loadDir reads d's list from the cache folder or, a week old or missing,
 // from the exchange, keeping the old one if the exchange does not answer.
 func (a *application) loadDir(d *stockDir) {
-	if d.list != nil || d.loading || time.Since(d.failed) < iconRetry {
+	if d.list != nil && d.failed.IsZero() || d.loading || time.Since(d.failed) < iconRetry {
 		return
 	}
 	d.loading = true
-	file, fetch, parse := "", d.fetch, d.parse
+	file, fetch, parse, known := "", d.fetch, d.parse, d.known
 	if a.icons.dir != "" {
 		file = filepath.Join(a.icons.dir, d.file)
 	}
@@ -1551,6 +1552,10 @@ func (a *application) loadDir(d *stockDir) {
 				}
 			}
 		}
+		missed := list == nil && known != nil
+		if missed {
+			list = known()
+		}
 		byID := make(map[string]int, len(list))
 		for i, in := range list {
 			byID[in.ID] = i
@@ -1558,9 +1563,13 @@ func (a *application) loadDir(d *stockDir) {
 		a.post(func() {
 			defer a.publishUI()
 			d.loading = false
+			d.failed = time.Time{}
 			if list == nil {
 				d.failed = time.Now()
 				return
+			}
+			if missed {
+				d.failed = time.Now()
 			}
 			d.list, d.byID = list, byID
 			a.searchGen++

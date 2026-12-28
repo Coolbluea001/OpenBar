@@ -202,7 +202,7 @@ func TestTraditional(t *testing.T) {
 	if missing > 0 {
 		t.Errorf("%d texts have no traditional Chinese: run go run tools/hant.go at the root", missing)
 	}
-	for s, want := range map[string]string{"设置": "設定", "止盈止损": "停利停損", "警报": "警示", "画线设置": "畫線設定", "闪迪": "閃迪", "坐标|画线": "座標"} {
+	for s, want := range map[string]string{"设置": "設定", "止盈止损": "停利停損", "警报": "警示", "画线设置": "畫線設定", "闪存": "閃存", "坐标|画线": "座標"} {
 		if got := T(s); got != want {
 			t.Errorf("%q is %q, want %q", s, got, want)
 		}
