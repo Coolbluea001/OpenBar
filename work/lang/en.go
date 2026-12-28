@@ -259,7 +259,8 @@ var en = map[string]string{
 	"顶栏周期 %s":     "Interval %s",
 	"周期|同步":       "Interval",
 	"换周期时所有图表一起换": "Change the interval on all charts together",
-	"拖动或缩放一个图表，其他图表跟着到同一时间": "Scroll or zoom one chart and the others go to the same time",
+	"拖动或缩放一个图表，其他图表跟着到同一时间":    "Scroll or zoom one chart and the others go to the same time",
+	"回放一个图表，其他品种的图表也一起回放到同一时间": "Replay one chart and the charts of other symbols replay to the same time",
 
 	// The watchlist and the search.
 	"自选":          "Watchlist",
