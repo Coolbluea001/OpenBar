@@ -783,3 +783,52 @@ func TestStrategySharpeCountsRealBars(t *testing.T) {
 		}
 	})
 }
+
+// On the bar an order is filled within, its exits see only what the price
+// did after the fill (#246): from the open to the nearer of the high and the
+// low, to the other, to the close.
+func TestStrategyExitOnEntryBar(t *testing.T) {
+	const open = -1 // still open after the bar
+	for _, c := range []struct {
+		name   string
+		orders string
+		bar    [4]float64 // open, high, low, close
+		exit   float64
+	}{
+		{"bought on the way down, closes over the target", `"L", strategy.long, limit = 95) | "L", limit = 96`, [4]float64{100, 101, 90, 98}, 96},
+		{"bought on the way down, closes under it", `"L", strategy.long, limit = 95) | "L", limit = 96`, [4]float64{100, 101, 90, 95.5}, open},
+		{"bought on the way down, the high after", `"L", strategy.long, limit = 95) | "L", limit = 96`, [4]float64{100, 110, 94, 95}, 96},
+		{"bought at the open under the limit", `"L", strategy.long, limit = 95) | "L", limit = 96`, [4]float64{94, 97, 93, 95}, 96},
+		{"sold on the way up, closes under the target", `"S", strategy.short, limit = 105) | "S", limit = 104`, [4]float64{100, 110, 99, 102}, 104},
+		{"sold on the way up, closes over it", `"S", strategy.short, limit = 105) | "S", limit = 104`, [4]float64{100, 110, 99, 104.5}, open},
+		{"a stop bought after the low", `"L", strategy.long, stop = 105) | "L", stop = 99`, [4]float64{100, 110, 98, 108}, open},
+		{"a stop bought before the low", `"L", strategy.long, stop = 105) | "L", stop = 99`, [4]float64{100, 106, 90, 101}, 99},
+	} {
+		entry, exit, _ := strings.Cut(c.orders, " | ")
+		s, err := Compile(`//@version=6
+strategy("Same bar", overlay = true, default_qty_value = 1)
+if bar_index == 1
+    strategy.entry(` + entry + `
+    strategy.exit("X", from_entry = ` + exit + `)
+`)
+		if err != nil {
+			t.Fatal(c.name, err)
+		}
+		bars := []market.Bar{{T: 1, O: 100, H: 100, L: 100, C: 100}, {T: 2, O: 100, H: 100, L: 100, C: 100},
+			{T: 3, O: c.bar[0], H: c.bar[1], L: c.bar[2], C: c.bar[3]}}
+		m := s.Run(nil, bars, nil, 0, Env{})
+		if m.Err != nil {
+			t.Fatal(c.name, m.Err)
+		}
+		got := float64(open)
+		if res := m.Strategy; len(res.Trades) == 1 && res.Trades[0].EntryBar == 2 && res.Trades[0].ExitBar == 2 {
+			got = res.Trades[0].Exit
+		} else if len(res.Trades) != 0 || res.PosSide == 0 {
+			t.Errorf("%s: not filled: %+v", c.name, res)
+			continue
+		}
+		if got != c.exit {
+			t.Errorf("%s: sold at %v, want %v", c.name, got, c.exit)
+		}
+	}
+}

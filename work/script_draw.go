@@ -358,9 +358,9 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 	}
 }
 
-// drawStrategyTrades draws Pine strategy trade execution triangles, exit
-// markers, the orders' names by them, dotted trade connecting lines, and the
-// active open position line.
+// drawStrategyTrades draws a triangle outside each bar a Pine strategy traded
+// on, the prices it traded at, the orders' names, dotted lines from entry to
+// exit, and the active open position line.
 func (a *application) drawStrategyTrades(cv canvas, ind *indicator, s *series, res *pine.StrategyResult) {
 	if res == nil || (len(res.Trades) == 0 && res.PosSide == 0) {
 		return
@@ -368,16 +368,6 @@ func (a *application) drawStrategyTrades(cv canvas, ind *indicator, s *series, r
 	p, r, k := cv.p, cv.r, cv.k
 	bg := a.set.Chart.Background.or(k.bg)
 	halo := bg.Alpha(0.85)
-
-	drawDiamond := func(cx, cy float32, col mygostyle.Color) {
-		const rad = float32(3.5)
-		var outer ui.Path
-		outer.MoveTo(cx, cy-rad-1).LineTo(cx+rad+1, cy).LineTo(cx, cy+rad+1).LineTo(cx-rad-1, cy).Close()
-		p.FillPath(&outer, halo)
-		var d ui.Path
-		d.MoveTo(cx, cy-rad).LineTo(cx+rad, cy).LineTo(cx, cy+rad).LineTo(cx-rad, cy).Close()
-		p.FillPath(&d, col)
-	}
 
 	for _, tr := range res.Trades {
 		connCol := k.up
@@ -389,21 +379,20 @@ func (a *application) drawStrategyTrades(cv canvas, ind *indicator, s *series, r
 			xx, xy := cv.mid(cv.x(tr.ExitBar)), cv.mid(cv.y(tr.Exit))
 			strokeLine(p, ex, ey, xx, xy, max(cv.px, 1.25), connCol.Alpha(0.55), lineDotted)
 		}
-		if tr.ExitBar >= cv.from && tr.ExitBar <= cv.to {
-			xx, xy := cv.mid(cv.x(tr.ExitBar)), cv.mid(cv.y(tr.Exit))
-			if xy >= r.Y-4 && xy <= r.Y+r.H+4 {
-				drawDiamond(xx, xy, connCol)
-			}
-		}
+	}
+	if !ind.itemHidden(fillPricesKey) {
+		drawFillPrices(cv, res, halo)
 	}
 	stacks := orderStacks(res.Signals, cv.from, cv.to)
 	for _, o := range stacks {
-		switch ex := cv.mid(cv.x(o.bar)); {
-		case !o.entry:
-		case o.below:
-			replayTriangle(p, ex, min(cv.y(barLow(s, o.bar))+4, r.Y+r.H-11), true, k.up, halo)
-		default:
-			replayTriangle(p, ex, max(cv.y(barHigh(s, o.bar))-4, r.Y+11), false, k.down, halo)
+		x, up, down := cv.mid(cv.x(o.bar)), k.up, k.down
+		if !o.entry {
+			up, down = exitInk, exitInk
+		}
+		if o.below {
+			replayTriangle(p, x, min(cv.y(barLow(s, o.bar))+4, r.Y+r.H-11), true, up, halo)
+		} else {
+			replayTriangle(p, x, max(cv.y(barHigh(s, o.bar))-4, r.Y+11), false, down, halo)
 		}
 	}
 	if !ind.itemHidden(orderLabelsKey) {
