@@ -537,7 +537,7 @@ func (a *application) cellFrame(k palette, i int, hovered *ui.Signal[bool]) {
 		}
 		return 6
 	}
-	b := ui.ButtonBase().Hidden(func() bool { return a.maxed < 0 && !hovered.Get() }).Key("maximize").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(top), mygostyle.Right(axisW+6), mygostyle.Width(24), mygostyle.Height(24), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label).Tooltip(label)
+	b := ui.ButtonBase().Hidden(func() bool { return a.maxed < 0 && !a.mobile && !hovered.Get() }).Key("maximize").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(top), mygostyle.Right(axisW+6), mygostyle.Width(24), mygostyle.Height(24), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label).Tooltip(label)
 	b.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 	b.Children(func() {
 		ui.Icon(icon).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.TextColor(k.muted))

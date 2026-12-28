@@ -119,7 +119,7 @@ func (a *application) sepAt(y float32) int {
 		if pn.y <= 0 {
 			continue
 		}
-		if math.Abs(float64(y-pn.y)) <= sepGrip {
+		if math.Abs(float64(y-pn.y)) <= float64(sepGrip+a.reach()/2) {
 			return i
 		}
 	}

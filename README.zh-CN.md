@@ -424,6 +424,12 @@ go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../asset
 go run tools/macicon.go docs/icon-macos.svg work/assets/icon-macos.png
 ```
 
+iOS 图标不能透明、圆角由系统裁，要用铺满的那张；`mygo.json` 没有单独的 iOS 图标字段，打 iOS 包前把 `icon` 临时改成 `assets/icon-ios.png`，否则四周会有白边：
+
+```sh
+go run tools/macicon.go docs/icon-ios.svg work/assets/icon-ios.png
+```
+
 ### 发版流程
 
 使用 [`tools/release.go`](tools/release.go) 自动完成版本同步、Windows `.syso` 与 `Candle.exe` 转接程序构建、各平台并行 `mygo build`、DMG/ZIP/deb/rpm/PKGBUILD 打包和并发上传：
