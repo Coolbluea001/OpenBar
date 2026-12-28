@@ -49,6 +49,7 @@ func main() {
 	a.notifyDesktop = func(title, body string) {
 		mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body}).Show()
 	}
+	a.alertSound = newAlertSound()
 	a.openOS = openWindow
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 	a.copyText = mygo.Clipboard.WriteText

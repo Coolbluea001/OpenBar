@@ -53,6 +53,7 @@ type priceAlert struct {
 	Note        string  `json:"note,omitempty"`
 	NoToast     bool    `json:"noToast,omitempty"`
 	NoDesktop   bool    `json:"noDesktop,omitempty"`
+	NoSound     bool    `json:"noSound,omitempty"`
 	Webhook     string  `json:"webhook,omitempty"`
 	WebhookErr  string  `json:"webhookErr,omitempty"` // why the last POST failed
 	ExpiresAt   int64   `json:"expiresAt,omitempty"`
@@ -225,6 +226,9 @@ func (a *application) fireAlert(al priceAlert, close float64, barT int64, script
 			body += "\n" + msg
 		}
 		a.notifyDesktop(lang.T("OpenBar 价格警报"), body)
+	}
+	if !al.NoSound {
+		a.alertSound()
 	}
 	if al.Webhook != "" {
 		id, hook, body, client := al.ID, al.Webhook, cmp.Or(msg, text), a.webhookHTTP
@@ -652,7 +656,7 @@ type alertForm struct {
 	list                              string // the watchlist it is on, as priceAlert.List; "" for symbol
 	symbol, target, cond, price, note string
 	repeat                            bool // fires every time, not once
-	noToast, noDesktop, hook          bool
+	noToast, noDesktop, noSound, hook bool
 	webhook                           string
 	expiry                            string // a key of alertExpiries, or "keep" the alert's own
 	editID                            int64
@@ -676,7 +680,7 @@ func (f *alertForm) scope(al *priceAlert, interval string) {
 // fires, how it tells and when it expires; or says what is wrong.
 func (f *alertForm) fill(al *priceAlert, now time.Time) bool {
 	al.Note, al.Once = strings.TrimSpace(f.note), !f.repeat
-	al.NoToast, al.NoDesktop = f.noToast, f.noDesktop
+	al.NoToast, al.NoDesktop, al.NoSound = f.noToast, f.noDesktop, f.noSound
 	hook := ""
 	if f.hook {
 		hook = strings.TrimSpace(f.webhook)
@@ -712,7 +716,7 @@ func (a *application) openAlerts(price float64) {
 	a.alertsOpen = true
 	f := a.af
 	a.af = alertForm{symbol: a.symbol, target: "price", cond: cmp.Or(crossingOf(f.cond), "cross"), repeat: f.repeat, price: text, focus: true,
-		noToast: f.noToast, noDesktop: f.noDesktop, hook: f.hook, webhook: f.webhook}
+		noToast: f.noToast, noDesktop: f.noDesktop, noSound: f.noSound, hook: f.hook, webhook: f.webhook}
 }
 
 // editAlert opens the alerts with al in the form, to change.
@@ -720,7 +724,7 @@ func (a *application) editAlert(al priceAlert) {
 	defer a.publishUI()
 	f := a.af
 	a.af = alertForm{symbol: cmp.Or(al.Symbol, a.symbol), list: al.List, target: "price", cond: cmp.Or(al.Cond, "cross"), repeat: !al.Once, note: al.Note,
-		noToast: al.NoToast, noDesktop: al.NoDesktop, hook: al.Webhook != "", webhook: cmp.Or(al.Webhook, f.webhook),
+		noToast: al.NoToast, noDesktop: al.NoDesktop, noSound: al.NoSound, hook: al.Webhook != "", webhook: cmp.Or(al.Webhook, f.webhook),
 		editID: al.ID, focus: true, ands: a.andForms(al)}
 	if al.ExpiresAt > 0 {
 		a.af.expiry = "keep"
@@ -1034,6 +1038,13 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 
 			desktopValue := ui.NewSignal(!f.noDesktop)
 			ui.Checkbox(desktopValue, lang.T("桌面通知")).OnChange(func() { f.noDesktop = !desktopValue.Peek() }).Key("alert-desktop").Style(mygostyle.NoShrink(true))
+
+			soundValue := ui.NewSignal(!f.noSound)
+			ui.Checkbox(soundValue, lang.T("声音")).OnChange(func() {
+				if f.noSound = !soundValue.Peek(); !f.noSound {
+					a.alertSound() // to hear what it is
+				}
+			}).Key("alert-sound").Style(mygostyle.NoShrink(true))
 
 			hookValue := ui.NewSignal(f.hook)
 			ui.Checkbox(hookValue, "Webhook").OnChange(func() { f.hook = hookValue.Peek() }).Key("alert-hook").Style(mygostyle.NoShrink(true))
@@ -1447,27 +1458,119 @@ func (a *application) addHLine(price float64) {
 // dashed amber lines across it, labeled on the price axis.
 func (a *application) alertLevels(plot ui.Rect, y func(float64) float32) (out []float64) {
 	for _, al := range a.set.Alerts {
-		for _, price := range a.alertLines(al) {
-			if yy := y(price); yy >= plot.Y && yy <= plot.Y+plot.H {
-				out = append(out, price)
+		for _, l := range a.alertLines(al) {
+			if yy := y(l.price); yy >= plot.Y && yy <= plot.Y+plot.H {
+				out = append(out, l.price)
 			}
 		}
 	}
 	return out
 }
 
-// alertLines are the prices the chart has al's lines at: none for one of
-// another market, paused, or on indicators alone.
-func (a *application) alertLines(al priceAlert) (out []float64) {
+// alertGrab is a line of an alert's: that of its condition part, the first
+// 0, at price. A line dragged is where the pointer has it, 0 till it moves.
+type alertGrab struct {
+	id    int64
+	part  int
+	price float64
+}
+
+// alertLines are the lines the chart has of al's: none for one of another
+// market, paused, or on indicators alone.
+func (a *application) alertLines(al priceAlert) (out []alertGrab) {
 	if !al.Active || al.Symbol != a.symbol {
 		return nil
 	}
-	for _, p := range al.parts() {
+	for i, p := range al.parts() {
 		if p.IndKind == "" && p.Cond != "liq" && p.Drawing == 0 {
-			out = append(out, p.Price)
+			l := alertGrab{al.ID, i, p.Price}
+			if g := a.alertGrab; a.drag == dragAlert && g.price > 0 && g.id == l.id && g.part == l.part {
+				l = g
+			}
+			out = append(out, l)
 		}
 	}
 	return out
+}
+
+// draggingLine is whether a line across the chart is dragged, an alert's or a
+// paper position's stop.
+func (a *application) draggingLine() bool { return a.drag == dragAlert || a.drag == dragPaper }
+
+// alertLineAt is the alert's line to drag at x, y on the candles, where no
+// drawing is.
+func (a *application) alertLineAt(x, y float32) (alertGrab, bool) {
+	if !a.mapReady() || x < 0 || x >= a.plotW || y < 0 || y >= a.plotH {
+		return alertGrab{}, false
+	}
+	m := a.mapper()
+	for _, al := range a.set.Alerts {
+		for _, l := range a.alertLines(al) {
+			if yy := m.y(l.price); max(yy-y, y-yy) <= 4 {
+				d, _ := a.drawingAt(x, y)
+				return l, d == nil
+			}
+		}
+	}
+	return alertGrab{}, false
+}
+
+// alertInput is the pointer on the alerts' lines: one dragged up or down
+// moves its alert's price, set where it is let go, so that an alert dragged
+// across the price does not fire on the way.
+func (a *application) alertInput(ev ui.PointerEvent) bool {
+	switch ev.Kind {
+	case ui.PointerPress:
+		if ev.Button != 0 || ev.Clicks >= 2 || a.tool != "" || a.creating != nil || a.ruler.state != rulerOff {
+			return false
+		}
+		l, ok := a.alertLineAt(ev.X, ev.Y)
+		if !ok {
+			return false
+		}
+		l.price = 0
+		a.drag, a.alertGrab, a.pressY, a.sel = dragAlert, l, ev.Y, 0
+		return true
+	case ui.PointerMove:
+		if a.drag != dragAlert {
+			return false
+		}
+		if ev.Button != 0 { // let go somewhere we did not hear of
+			a.drag = dragNone
+			return true
+		}
+		if a.shown.hi > a.shown.lo && (a.alertGrab.price > 0 || max(ev.Y-a.pressY, a.pressY-ev.Y) > 3) {
+			a.alertGrab.price = a.roundPrice(a.symbol, a.shown.at(min(max(ev.Y, 0), a.plotH), a.axis))
+		}
+		return true
+	case ui.PointerRelease, ui.PointerCancel:
+		if a.drag != dragAlert {
+			return false
+		}
+		a.drag = dragNone
+		if g := a.alertGrab; ev.Kind == ui.PointerRelease && g.price > 0 {
+			a.moveAlert(g)
+		}
+		return true
+	}
+	return false
+}
+
+// moveAlert sets the price of the alert's condition g is the line of, if it
+// is watching still.
+func (a *application) moveAlert(g alertGrab) {
+	a.changeAlerts(func(as []priceAlert) []priceAlert {
+		for i := range as {
+			switch al := &as[i]; {
+			case al.ID != g.id || !al.Active || g.part > len(al.And.list()):
+			case g.part == 0:
+				al.Price = g.price
+			default:
+				al.And[g.part-1].Price = g.price
+			}
+		}
+		return as
+	})
 }
 
 // alertsAt are the alerts whose line is at x, y on the chart, or whose
@@ -1483,7 +1586,7 @@ func (a *application) alertsAt(x, y float32) (out []priceAlert) {
 	m := a.mapper()
 	for _, al := range a.set.Alerts {
 		if al.Active && al.Symbol == a.symbol && al.Drawing != 0 && al.Drawing == a.menuDrawing ||
-			slices.ContainsFunc(a.alertLines(al), func(price float64) bool { return max(m.y(price)-y, y-m.y(price)) <= slack }) {
+			slices.ContainsFunc(a.alertLines(al), func(l alertGrab) bool { return max(m.y(l.price)-y, y-m.y(l.price)) <= slack }) {
 			out = append(out, al)
 		}
 	}

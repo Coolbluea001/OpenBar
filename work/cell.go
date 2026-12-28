@@ -92,6 +92,7 @@ type cell struct {
 	// of one being dragged.
 	paperHits []paperHit
 	grab      paperGrab
+	alertGrab alertGrab
 
 	// What waits for the bars: a range of the bottom bar's to fit, by
 	// key, and a time to go to (Unix ms, 0 for none).

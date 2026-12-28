@@ -1127,8 +1127,9 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	}
 
 	// The crosshair runs down every pane; its line across, and the label on
-	// the axis, are in the pane the pointer is in.
-	if over && hx >= 0 && hx < plot.W && hy >= 0 && r.Y+hy < bottom {
+	// the axis, are in the pane the pointer is in. It would hide a line being
+	// dragged, and its price.
+	if over && !a.draggingLine() && hx >= 0 && hx < plot.W && hy >= 0 && r.Y+hy < bottom {
 		slot, t := a.hoverSlot(hx)
 		cx, cy := mid(plot.X+v.x(slot, plot.W, n)), mid(r.Y+hy)
 		cross := st.Cross.or(k.cross)

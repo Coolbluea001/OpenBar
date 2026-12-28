@@ -287,6 +287,7 @@ var es = map[string]string{
 	"通知":   "Avisos",
 	"弹出提示": "En la app",
 	"桌面通知": "Escritorio",
+	"声音":   "Sonido",
 	"创建警报": "Crear alerta",
 	"当前品种": "Este símbolo",
 	"还没有警报。在价格轴上点 ⊕，或在上面填好价格创建一个": "Aún no hay alertas. Pulsa ⊕ junto al eje de precios o escribe arriba un precio para crear una",
