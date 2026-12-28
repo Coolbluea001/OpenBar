@@ -39,7 +39,7 @@ func machineOwn(s, from settings) settings {
 	s.TwelveData.Key, s.TwelveData.KeyIn = from.TwelveData.Key, from.TwelveData.KeyIn
 	s.LocalAPI, s.LocalAPIPort = from.LocalAPI, from.LocalAPIPort
 	s.LocalAPIKey, s.AIScripts = from.LocalAPIKey, from.AIScripts
-	s.SyncDir, s.SyncAt = from.SyncDir, from.SyncAt
+	s.SyncDir, s.SyncTo, s.SyncAt = from.SyncDir, from.SyncTo, from.SyncAt
 	s.TradeNotify.Webhook = from.TradeNotify.Webhook
 	s.AutoTrade.SignalWebhook = from.AutoTrade.SignalWebhook
 	return s

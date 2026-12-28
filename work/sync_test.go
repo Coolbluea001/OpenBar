@@ -36,7 +36,7 @@ func syncMachine(t *testing.T, dir string) *application {
 func spawnSync(f func()) {
 	pc, _, _, _ := runtime.Caller(1)
 	name := runtime.FuncForPC(pc).Name()
-	for _, own := range []string{"pushSoon", "pullSync", "setSyncPassword"} {
+	for _, own := range []string{"pushSoon", "pullSync", "setSyncPassword", "googleSignIn"} {
 		if strings.Contains(name, own) {
 			f()
 		}

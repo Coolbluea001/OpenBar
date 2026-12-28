@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"maps"
 	"math"
 	"math/rand/v2"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -67,7 +69,12 @@ const syncFile, syncStateFile, syncVersion = "OpenBar-sync.json", "OpenBar-sync-
 
 // syncDelay is how long after a change the sync folder gets it, once for
 // the changes that come together; syncEvery how often it is looked at.
-var syncDelay, syncEvery = 2 * time.Second, 3 * time.Second
+// Google is asked less, and less still while it does not answer, up to
+// googleRest.
+var (
+	syncDelay, syncEvery    = 2 * time.Second, 3 * time.Second
+	googleEvery, googleRest = 20 * time.Second, 5 * time.Minute
+)
 
 // syncer is the state of the sync folder, and the dialogs asking for a file
 // or a folder.
@@ -79,7 +86,9 @@ type syncer struct {
 	pickDir  func() (string, error)                         // the sync folder, "" for none
 	pending  bool                                           // a push waits for syncDelay
 	reading  bool                                           // the folder's file is being read
-	mod      time.Time                                      // the folder's file as last merged
+	again    bool                                           // and is to be again after
+	joining  bool                                           // the target was just chosen: its first merge
+	mod      string                                         // the file's rev as last merged, "" to look again
 	state    *syncState                                     // as last saved, nil until read
 	err      string                                         // why the folder does not sync
 
@@ -90,14 +99,25 @@ type syncer struct {
 	keyForm  bool // a new password is being typed over the one there is
 	keyErr   string
 	keyNote  string
+
+	http      *http.Client
+	google    googleAPI
+	client    googleClient // none where hasGoogle is not
+	hasGoogle bool
+	drive     *googleDrive // the account signed in, once driveRead
+	driveRead bool
+	signedOut bool         // Google no longer takes its token
+	login     *googleLogin // under way in the browser
+	googleErr string       // why the last one failed
 }
 
 // syncFolder shares only the last observed timestamp with the polling goroutine.
 // Changing directories retires the poller, including its timer.
 type syncFolder struct {
-	dir  string
-	stop chan struct{}
-	mod  atomic.Pointer[time.Time]
+	target string
+	stop   chan struct{}
+	mod    atomic.Pointer[string]
+	waited time.Duration // the goroutine's
 }
 
 // syncedPrefs are the settings synced whole, by field; localLook the fields
@@ -542,59 +562,120 @@ func (a *application) syncBusy() bool {
 	return a.modalOpen() || a.typing() || a.trading.Busy || a.autoWriteBusy() || a.drag != dragNone || a.creating != nil
 }
 
-// chooseSyncDir syncs the setup through dir. What a folder already holds,
-// from another machine, is merged with what is here, which is kept in a
-// backup first.
+// A syncStore holds the sync's file: a folder's, or Google Drive's. rev is
+// what the file's version is told by, "" for no file.
+type syncStore interface {
+	rev() (string, error)
+	read() (data []byte, rev string, err error)
+	write(data []byte) (rev string, err error)
+}
+
+// folderStore is a sync folder.
+type folderStore string
+
+func (d folderStore) path() string { return filepath.Join(string(d), syncFile) }
+
+func (d folderStore) rev() (string, error) {
+	info, err := os.Stat(d.path())
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	return strconv.FormatInt(info.ModTime().UnixNano(), 10), nil
+}
+
+func (d folderStore) read() ([]byte, string, error) {
+	rev, err := d.rev() // before the data: a change between the two is read again
+	if err != nil || rev == "" {
+		return nil, "", err
+	}
+	data, err := os.ReadFile(d.path())
+	return data, rev, err
+}
+
+func (d folderStore) write(data []byte) (string, error) {
+	if err := writeAtomic(d.path(), data, 0o644); err != nil {
+		return "", err
+	}
+	return d.rev()
+}
+
+// syncTarget is where the setup syncs: a folder, googleTarget, or "".
+func (a *application) syncTarget() string { return cmp.Or(a.set.SyncTo, a.set.SyncDir) }
+
+// syncStoreOf is target's store, nil when signed out of Google.
+func (a *application) syncStoreOf(target string) syncStore {
+	if target != googleTarget {
+		return folderStore(target)
+	}
+	if g := a.googleAccount(); g != nil && !a.syncer.signedOut {
+		return g
+	}
+	return nil
+}
+
+// chooseSyncDir syncs the setup through dir.
 func (a *application) chooseSyncDir(dir string) {
 	a.syncer.err = ""
 	if err := usableDir(dir); err != nil {
 		a.syncer.err = err.Error()
 		return
 	}
-	path := filepath.Join(dir, syncFile)
-	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		a.syncer.err = lang.F("同步文件夹读不出来：%s", err)
-		return
+	a.keepGoogle(nil)
+	a.startSync(dir)
+}
+
+// startSync syncs the setup through target from now on. What it already
+// holds, from another machine, is merged with what is here (joinSync).
+func (a *application) startSync(target string) {
+	a.set.SyncTo, a.set.SyncDir, a.set.SyncAt = "", target, time.Time{}
+	if target == googleTarget {
+		a.set.SyncTo, a.set.SyncDir = googleTarget, ""
 	}
-	var mod time.Time
-	if data != nil {
-		if _, _, err := parseSync(data); err != nil {
-			a.syncer.err = lang.F("文件夹里的 %s 读不出来：%s", syncFile, err)
-			return
-		}
-		if info, err := os.Stat(path); err == nil {
-			mod = info.ModTime()
-		}
-	}
-	a.set.SyncDir, a.set.SyncAt = dir, time.Time{}
+	a.syncer.err, a.syncer.mod, a.syncer.joining, a.syncer.signedOut = "", "", true, false
+	a.syncer.unwatch() // another account's, maybe
 	a.updateSyncWatch()
-	if data == nil {
-		a.takeSynced(dir, mod, nil)
-		return
+	a.pullSync()
+}
+
+// joinSync merges data, what the target the user just chose holds, with what
+// is here, which is kept in a backup first. It returns what takeSynced does.
+func (a *application) joinSync(rev string, data []byte) []byte {
+	if _, _, err := parseSync(data); err != nil {
+		a.dropTarget()
+		a.syncer.err = lang.F("同步文件 %s 读不出来：%s", syncFile, err)
+		return nil
 	}
 	backup := a.backup()
 	if a.dialog {
 		a.closeSettings(false)
 	}
-	a.takeSynced(dir, mod, data)
+	out := a.takeSynced(rev, data)
 	if a.syncLockNow() == syncLocked {
 		defer a.notify(lang.T("账号和密钥已加密，在「设置 › 同步」输入同步密码后才会同步过来"), "")
 	}
 	if a.syncer.err != "" {
 		a.notify(a.syncer.err, "")
 	} else if backup != "" {
-		a.notify(lang.F("已和文件夹里的配置合并，原来的备份在 %s", backup), "")
+		a.notify(lang.F("已和同步来的配置合并，原来的备份在 %s", backup), "")
 	} else {
-		a.notify(lang.T("已和文件夹里的配置合并"), "")
+		a.notify(lang.T("已和同步来的配置合并"), "")
 	}
+	return out
+}
+
+func (a *application) dropTarget() {
+	a.keepGoogle(nil)
+	a.set.SyncTo, a.set.SyncDir, a.set.SyncAt, a.syncer.joining = "", "", time.Time{}, false
+	a.updateSyncWatch()
 }
 
 func (a *application) stopSync() {
-	a.set.SyncDir, a.set.SyncAt = "", time.Time{}
-	a.updateSyncWatch()
-	a.syncer.err, a.syncer.state, a.syncer.mod = "", nil, time.Time{}
+	a.dropTarget()
+	a.syncer.err, a.syncer.state, a.syncer.mod = "", nil, ""
 	a.syncer.newKey, a.syncer.keyForm, a.syncer.keyErr, a.syncer.keyNote = false, false, "", ""
+	a.syncer.googleErr, a.syncer.signedOut = "", false
 	a.keepSyncKey(nil)
 	if path := a.syncStatePath(); path != "" {
 		os.Remove(path)
@@ -604,7 +685,7 @@ func (a *application) stopSync() {
 
 // pushSoon syncs the setup syncDelay after it changed.
 func (a *application) pushSoon() {
-	if a.set.SyncDir == "" || a.syncer.pending {
+	if a.syncTarget() == "" || a.syncer.pending {
 		return
 	}
 	a.syncer.pending = true
@@ -623,18 +704,24 @@ func (a *application) watchSync() {
 	a.updateSyncWatch()
 }
 
+func (s *syncer) unwatch() {
+	if s.folder != nil {
+		close(s.folder.stop)
+		s.folder = nil
+	}
+}
+
 func (a *application) updateSyncWatch() {
 	s := &a.syncer
 	if !s.watching {
 		return
 	}
-	dir := a.set.SyncDir
-	if s.folder != nil && s.folder.dir != dir {
-		close(s.folder.stop)
-		s.folder = nil
-		s.mod = time.Time{}
+	target := a.syncTarget()
+	if s.folder != nil && s.folder.target != target {
+		s.unwatch()
+		s.mod = ""
 	}
-	if dir == "" {
+	if target == "" {
 		return
 	}
 	mod := s.mod
@@ -642,81 +729,139 @@ func (a *application) updateSyncWatch() {
 		s.folder.mod.Store(&mod)
 		return
 	}
-	folder := &syncFolder{dir: dir, stop: make(chan struct{})}
+	store := a.syncStoreOf(target)
+	if store == nil {
+		return
+	}
+	folder := &syncFolder{target: target, stop: make(chan struct{})}
 	folder.mod.Store(&mod)
 	s.folder = folder
+	every, most := syncEvery, syncEvery
+	if target == googleTarget {
+		every, most = googleEvery, googleRest
+	}
 	go func() {
-		t := time.NewTicker(syncEvery)
+		wait := every
+		t := time.NewTimer(wait)
 		defer t.Stop()
-		path := filepath.Join(dir, syncFile)
 		for {
 			select {
 			case <-folder.stop:
 				return
 			case <-t.C:
-				if info, err := os.Stat(path); err == nil && info.ModTime().Equal(*folder.mod.Load()) {
-					continue
-				}
-				a.post(func() {
-					if s.folder == folder {
-						a.pullSync()
-					}
-				})
 			}
+			rev, err := store.rev()
+			if wait = every; err != nil {
+				wait = min(max(2*wait, folder.waited*2), most)
+			}
+			folder.waited = wait
+			t.Reset(wait)
+			if err == nil && rev != "" && rev == *folder.mod.Load() {
+				continue
+			}
+			a.post(func() {
+				if s.folder == folder {
+					a.pullSync()
+				}
+			})
 		}
 	}()
 }
 
-// pullSync reads the sync folder's file, away from the window, and merges it
-// with the setup. One gone from the folder is written again.
+// pullSync reads the sync's file, away from the window, merges it with the
+// setup and writes it what it lacks. A file gone is written again. Asked for
+// while one is under way, it goes again after.
 func (a *application) pullSync() {
-	dir := a.set.SyncDir
-	if dir == "" || a.syncer.reading {
+	s := &a.syncer
+	target := a.syncTarget()
+	if target == "" {
 		return
 	}
-	a.syncer.reading = true
-	a.spawn(func() {
-		path := filepath.Join(dir, syncFile)
-		var data []byte
-		var mod time.Time
-		info, err := os.Stat(path)
-		if err == nil {
-			mod = info.ModTime()
-			data, err = os.ReadFile(path)
+	if s.reading {
+		s.again = true
+		return
+	}
+	store := a.syncStoreOf(target)
+	if store == nil {
+		s.err = lang.T("谷歌登录已失效，请重新登录")
+		return
+	}
+	s.reading = true
+	done := func() {
+		s.reading = false
+		a.updateSyncWatch()
+		a.publishUI()
+		if s.again {
+			s.again = false
+			a.pullSync()
 		}
+	}
+	failed := func(what string, err error) {
+		s.mod = ""
+		if s.signedOut = errors.Is(err, errGoogleSignedOut); s.signedOut {
+			s.err = googleTrouble(err)
+			s.unwatch()
+			return
+		}
+		s.err = lang.F(what, err)
+	}
+	a.spawn(func() {
+		data, rev, err := store.read()
 		a.post(func() {
-			a.syncer.reading = false
+			var out []byte
 			switch {
-			case dir != a.set.SyncDir:
-			case err != nil && !errors.Is(err, fs.ErrNotExist):
-				a.syncer.err = lang.F("同步文件夹读不出来：%s", err)
+			case target != a.syncTarget():
+				s.again = true
+			case err != nil:
+				failed("同步读取失败：%s", err)
+			case s.joining && data != nil:
+				out = a.joinSync(rev, data)
 			default:
-				a.takeSynced(dir, mod, data)
+				out = a.takeSynced(rev, data)
 			}
+			if !a.set.SyncAt.IsZero() {
+				s.joining = false
+			}
+			if out == nil {
+				done()
+				return
+			}
+			a.spawn(func() {
+				rev, err := store.write(out)
+				a.post(func() {
+					if target == a.syncTarget() {
+						if err != nil {
+							failed("同步写入失败：%s", err)
+						} else {
+							s.mod = rev
+						}
+					}
+					done()
+				})
+			})
 		})
 	})
 }
 
-// takeSynced merges data, the file dir holds as of mod, nil for none, with
-// the setup, and writes the folder what it lacks. A change from another
+// takeSynced merges data, the sync's file as of mod, nil for none, with the
+// setup, and returns the file to write, nil when it lacks nothing. A change from another
 // machine waits while the user is busy: the file counts as unseen, and the
 // next look comes back to it.
-func (a *application) takeSynced(dir string, mod time.Time, data []byte) {
-	defer a.updateSyncWatch()
+func (a *application) takeSynced(mod string, data []byte) (out []byte) {
 	var theirs syncDoc
 	var legacy bool
 	if data != nil {
 		var err error
 		if theirs, legacy, err = parseSync(data); err != nil {
-			a.syncer.err, a.syncer.mod = lang.F("文件夹里的 %s 读不出来：%s", syncFile, err), mod
-			return
+			a.syncer.err, a.syncer.mod = lang.F("同步文件 %s 读不出来：%s", syncFile, err), mod
+			return nil
 		}
 	}
 	last := a.lastSync()
 	if last == nil && len(theirs.Items) > 0 {
 		if a.syncBusy() {
-			a.syncer.mod = time.Time{}
-			return
+			a.syncer.mod = ""
+			return nil
 		}
 		if a.set.SyncAt.IsZero() {
 			a.renumber(theirs.Items)
@@ -725,7 +870,7 @@ func (a *application) takeSynced(dir string, mod time.Time, data []byte) {
 	now, err := a.syncNow()
 	if err != nil {
 		a.syncer.err = err.Error()
-		return
+		return nil
 	}
 	var mine, merged map[string]syncItem
 	var take bool
@@ -757,26 +902,26 @@ func (a *application) takeSynced(dir string, mod time.Time, data []byte) {
 		want = a.mergeSecrets(key, last, merged)
 	}
 	if (take || len(want) > 0) && a.syncBusy() {
-		a.syncer.mod = time.Time{}
-		return
+		a.syncer.mod = ""
+		return nil
 	}
 	if take {
 		if err := a.applySynced(merged); err != nil {
 			a.syncer.err = err.Error()
-			return
+			return nil
 		}
 	}
 	if len(want) > 0 {
 		if err := a.applySecrets(want); err != nil {
 			a.syncer.err = err.Error()
-			return
+			return nil
 		}
 		a.syncer.keyNote, take = "", true
 	}
 	if take {
 		if now, err = a.syncNow(); err != nil {
 			a.syncer.err = err.Error()
-			return
+			return nil
 		}
 	}
 
@@ -784,13 +929,9 @@ func (a *application) takeSynced(dir string, mod time.Time, data []byte) {
 	a.syncer.err, a.syncer.mod = "", mod
 	if data == nil || legacy || !sameItems(merged, theirs.Items) {
 		doc.Saved = time.Now().UTC()
-		out, err := json.Marshal(doc)
-		if err == nil {
-			err = writeAtomic(filepath.Join(dir, syncFile), out, 0o644)
-		}
-		if err != nil { // looked at again, and tried, in syncEvery
-			a.syncer.err, a.syncer.mod = lang.F("同步文件夹写不进去：%s", err), time.Time{}
-			doc.Saved = a.set.SyncAt
+		if out, err = json.Marshal(doc); err != nil {
+			a.syncer.err = err.Error()
+			return nil
 		}
 	}
 	st := &syncState{syncDoc: doc, Held: make(map[string]string, len(now))}
@@ -803,12 +944,12 @@ func (a *application) takeSynced(dir string, mod time.Time, data []byte) {
 		st.HeldSecrets, st.Seen = a.secretSums(key, last, merged)
 	}
 	if last != nil && last.Key == st.Key && maps.Equal(st.HeldSecrets, last.HeldSecrets) && maps.Equal(st.Seen, last.Seen) && doc.Saved.Equal(last.Saved) && sameItems(merged, last.Items) && maps.Equal(st.Held, last.Held) {
-		return
+		return out
 	}
 	a.syncer.state = st
 	if path := a.syncStatePath(); path != "" {
-		if out, err := json.Marshal(st); err == nil { // lost, the next start joins the folder anew
-			writeAtomic(path, out, 0o600)
+		if data, err := json.Marshal(st); err == nil { // lost, the next start joins the folder anew
+			writeAtomic(path, data, 0o600)
 		}
 	}
 	a.set.SyncAt = doc.Saved
@@ -818,6 +959,7 @@ func (a *application) takeSynced(dir string, mod time.Time, data []byte) {
 		saveSettings(a.file, a.current()) // not save, which would sync again
 		a.publishUI()
 	}
+	return out
 }
 
 // renumber gives this machine's drawings, alerts and notes new IDs where

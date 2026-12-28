@@ -778,9 +778,11 @@ func (a *application) syncPage(t *ui.Theme, k palette) {
 		lock           syncLock
 		form, deriving bool
 		keyErr, note   string
+		login          bool
+		googleErr      string
 	}
 	status := modelValue(a, func() folderStatus {
-		return folderStatus{a.set.SyncDir, a.syncer.err, a.set.SyncAt, a.syncLockNow(), a.syncer.keyForm, a.syncer.deriving, a.syncer.keyErr, a.syncer.keyNote}
+		return folderStatus{a.syncTarget(), a.syncer.err, a.set.SyncAt, a.syncLockNow(), a.syncer.keyForm, a.syncer.deriving, a.syncer.keyErr, a.syncer.keyNote, a.syncer.login != nil, a.syncer.googleErr}
 	})
 	ui.DynamicOn(status.Get, func(folderStatus) { a.syncFolderControls(t, k) })
 }
@@ -799,32 +801,37 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 		})
 	})
 
-	section(t, "同步文件夹")
-	sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。自选、画线、警报、笔记、指标模板、脚本和外观会逐条合并，两台电脑各改各的都会保留，同一条都改了就留较新的。图表版面留在各自的电脑上。不用注册，也不经过服务器。")
-	row("文件夹", func() {
-		dir := a.set.SyncDir
-		if dir == "" {
-			dir = lang.T("未设置")
-		}
-		ui.Text(dir).Style(s.FontSize(12.5), s.TextColor(t.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip(dir)
-		ui.Button(lang.T("选择…")).Label(lang.T("选择同步文件夹")).OnClick(func() {
-			defer a.publishUI()
-			if a.syncer.pickDir != nil {
-				switch dir, err := a.syncer.pickDir(); {
-				case err != nil:
-					a.syncer.err = err.Error()
-				case dir != "":
-					a.chooseSyncDir(dir)
+	if a.syncer.hasGoogle || a.set.SyncTo == googleTarget {
+		a.googleSection(t, k)
+	}
+	if !a.mobile && a.set.SyncTo == "" { // a phone has no folder a cloud drive syncs
+		section(t, "同步文件夹")
+		sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。自选、画线、警报、笔记、指标模板、脚本和外观会逐条合并，两台电脑各改各的都会保留，同一条都改了就留较新的。图表版面留在各自的电脑上。不用注册，也不经过服务器。")
+		row("文件夹", func() {
+			dir := a.set.SyncDir
+			if dir == "" {
+				dir = lang.T("未设置")
+			}
+			ui.Text(dir).Style(s.FontSize(12.5), s.TextColor(t.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip(dir)
+			ui.Button(lang.T("选择…")).Label(lang.T("选择同步文件夹")).OnClick(func() {
+				defer a.publishUI()
+				if a.syncer.pickDir != nil {
+					switch dir, err := a.syncer.pickDir(); {
+					case err != nil:
+						a.syncer.err = err.Error()
+					case dir != "":
+						a.chooseSyncDir(dir)
+					}
 				}
+			})
+			if a.set.SyncDir != "" {
+				ui.Button(lang.T("停止同步")).OnClick(func() {
+					a.stopSync()
+				})
 			}
 		})
-		if a.set.SyncDir != "" {
-			ui.Button(lang.T("停止同步")).OnClick(func() {
-				a.stopSync()
-			})
-		}
-	})
-	if a.set.SyncDir != "" && !a.set.SyncAt.IsZero() {
+	}
+	if a.syncTarget() != "" && a.syncer.err == "" && !a.set.SyncAt.IsZero() {
 		row("上次同步", func() {
 			ui.Text(a.set.SyncAt.Local().Format("2006-01-02 15:04:05")).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(t.TextMuted))
 		})
@@ -832,7 +839,7 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 	if a.syncer.err != "" {
 		ui.Text(a.syncer.err).Style(s.FontSize(12), s.TextColor(k.down), s.Padding(0, 0, 8, 0))
 	}
-	if a.set.SyncDir != "" {
+	if a.syncTarget() != "" && !a.syncer.signedOut {
 		a.syncSecretsSection(t, k)
 	}
 }

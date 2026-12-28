@@ -180,7 +180,7 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 | **Screener & L2 Order Book** | Parallel watchlist technical screener (`Alt+S`) and live Binance/Bybit L2 depth (`Alt+D`) | Web screener included; Level 2 DOM requires paid data or broker feed |
 | **Local API, CSV export & notes** | Opt-in `127.0.0.1` HTTP JSON API for local agents, one-click CSV export, per-symbol chart notes (`Alt+N`) | CSV export requires paid plans; no local agent HTTP API |
 | **Market coverage** | 10 public market feeds including China futures, Japan stocks, and Eastmoney + Tencent China/HK failover | Broader global exchanges and paid real-time exchange licenses |
-| **Live broker trading & cloud sync** | Binance, OKX, and Bitget spot/perpetual trading with locally stored API credentials; the setup syncs through a folder you choose, item by item, and accounts too, encrypted, with a sync password | Integrated live brokers and cross-device cloud sync |
+| **Live broker trading & cloud sync** | Binance, OKX, and Bitget spot/perpetual trading with locally stored API credentials; the setup syncs item by item through your own Google Drive or a folder you choose, and accounts too, encrypted, with a sync password | Integrated live brokers and cross-device cloud sync |
 
 ---
 

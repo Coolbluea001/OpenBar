@@ -161,7 +161,9 @@ type settings struct {
 	// syncs, through which this machine shares its setup with others;
 	// SyncAt the stamp of the bundle there it last wrote or took: see
 	// bundle.go.
+	// SyncTo is googleTarget to sync through Google Drive in its place.
 	SyncDir string    `json:",omitempty"`
+	SyncTo  string    `json:",omitempty"`
 	SyncAt  time.Time `json:",omitzero"`
 	// Paper is the live paper trading's: see paper_live.go.
 	Paper paperSettings

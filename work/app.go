@@ -340,6 +340,8 @@ type application struct {
 	listAlerts      map[int64]*listAlert
 	alertID         int64
 	webhookHTTP     *http.Client // posts the alerts' webhooks
+	openBrowser     func(url string) error
+	toFront         func() // brings the main window back over the browser
 
 	// Per-symbol chart notes / trade journal: see notes.go.
 	notesOpen  bool
@@ -449,6 +451,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		alertBars:      map[int64]alertBar{},
 		indAlertSeries: map[int64][]*series{},
 		webhookHTTP:    &http.Client{Timeout: 15 * time.Second},
+		openBrowser:    func(string) error { return errors.New("no browser") },
 		scripts:        newScriptFetcher(),
 		news:           newsState{HTTP: bin.HTTP, URL: yahooNewsURL},
 		cal:            calendarState{HTTP: bin.HTTP, URL: calendarURL},
@@ -522,6 +525,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	}
 	a.symTab = -1
 	a.cell = a.activeCell()
+	a.syncer.http, a.syncer.google = &http.Client{Timeout: time.Minute}, googleLive
 	a.restoreAutoRuns()
 	a.post = func(fn func()) { post(func() { a.in(a.mainWindow(), fn); a.publishUI() }) }
 	return a

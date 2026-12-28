@@ -56,6 +56,15 @@ func main() {
 	a.haptic = mygo.Haptics.Medium
 	a.openOS = openWindow
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
+	a.openBrowser = mygo.Shell.OpenExternal
+	a.toFront = func() {
+		if win != nil {
+			win.Show()
+			win.Focus()
+		}
+	}
+	a.syncer.client, a.syncer.hasGoogle = googleClientHere()
+	mygo.App.OnOpenURL(func(raw string) { mygo.App.WhenReady(func() { a.googleBack(raw) }) })
 	a.copyText = mygo.Clipboard.WriteText
 	a.copyImage = mygo.Clipboard.WriteImage
 	// save writes data where the user chooses, and says where: "" when canceled.

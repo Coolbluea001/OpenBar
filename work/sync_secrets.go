@@ -670,9 +670,9 @@ func (a *application) syncSecretsSection(t *ui.Theme, k palette) {
 		})
 	} else {
 		if setting {
-			sectionNote(t, "设一个同步密码，交易所账户和密钥、数据源账号、邮箱、代理、Webhook 和下单设置也会同步。内容先在这台设备上加密再写进文件夹，没有密码谁也看不到。密码忘了找不回来，只能重设，重设后别的设备要重新输入。")
+			sectionNote(t, "设一个同步密码，交易所账户和密钥、数据源账号、邮箱、代理、Webhook 和下单设置也会同步。内容先在这台设备上加密再同步，没有密码谁也看不到。密码忘了找不回来，只能重设，重设后别的设备要重新输入。")
 		} else {
-			sectionNote(t, "文件夹里的账号和密钥已加密。输入在别的设备上设的同步密码，就会同步到这台设备。")
+			sectionNote(t, "同步来的账号和密钥已加密。输入在别的设备上设的同步密码，就会同步到这台设备。")
 		}
 		first, again := ui.NewSignal(""), ui.NewSignal("")
 		field := func(label, key string, v *ui.Signal[string]) {

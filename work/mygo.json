@@ -11,6 +11,19 @@
       "background": "#25b981"
     }
   },
+  "ios": {
+    "infoPlist": {
+      "CFBundleURLTypes": [
+        {
+          "CFBundleURLName": "Google sign-in",
+          "CFBundleURLSchemes": [
+            "com.googleusercontent.apps.110909047992-tlbj8kh3sb67frj7pnlg58o8jnd0cfcd",
+            "com.googleusercontent.apps.110909047992-s4qmsikmdclnskbg02t5crvlt7svimp6"
+          ]
+        }
+      ]
+    }
+  },
   "linux": {
     "comment": "Native desktop charting app, a TradingView alternative",
     "categories": ["Office", "Finance"],

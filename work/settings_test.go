@@ -651,7 +651,7 @@ func TestSyncFolder(t *testing.T) {
 		t.Fatalf("took %v through %q", b.set.Watch, b.set.SyncDir)
 	}
 	if !slices.ContainsFunc(tb.Texts(), func(s string) bool {
-		return strings.HasPrefix(s, "已和文件夹里的配置合并，原来的备份在 ")
+		return strings.HasPrefix(s, "已和同步来的配置合并，原来的备份在 ")
 	}) {
 		t.Fatalf("no word of the merge: %v", tb.Texts())
 	}
