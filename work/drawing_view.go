@@ -533,6 +533,9 @@ func (a *application) toolsToggle(t *ui.Theme, k palette) ui.Element {
 	if !shown {
 		tip, icon = "画图工具栏：展开", foldRightIcon
 	}
+	if lang.RightToLeft() { // the column is on the right
+		icon = map[bool]*ui.SVG{true: foldRightIcon, false: foldLeftIcon}[shown]
+	}
 	b := ui.ButtonBase().Key("tools-toggle").Style(s.Height(bottomBarH), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
 		Label(lang.T(tip)).Tooltip(lang.T(tip))
 	ink := t.TextMuted
@@ -689,7 +692,7 @@ func (a *application) groupButton(t *ui.Theme, k palette, g toolGroup) {
 			ui.Column().Style(s.Width(236), s.Padding(4), s.Gap(2)).Children(func() {
 				for _, kind := range g.tools {
 					tl, _ := toolOf(kind)
-					row := ui.Row().Key(g.key+"-tool-"+kind).Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 4, 0, 10), s.Gap(10), s.Align(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T(tl.label))
+					row := ui.Row().Key(g.key+"-tool-"+kind).Style(s.Width(s.Fill), s.Height(32), s.Padding(s.Pad(0, 4, 0, 10).Logical()), s.Gap(10), s.Align(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T(tl.label))
 					ink := t.Text
 					switch {
 					case a.tool == kind:
@@ -891,7 +894,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 	chart := a.cell.chartEl
 	ui.Row().Key("drawing-bar").Style(s.MinHeight(38), s.MaxWidth(func() float32 { return max(0, chart.Size().Get().Width-axisW) }), s.Wrap(true), s.Padding(3, 6), s.Gap(4), s.Align(s.Center), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)})).Children(func() {
 		grip()
-		ui.Text(lang.T(tool.label)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(0, 6, 0, 4), s.SingleLine(true))
+		ui.Text(lang.T(tool.label)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(s.Pad(0, 6, 0, 4).Logical()), s.SingleLine(true))
 		if price, _ := rangeAxes(d.Kind); !price && !isPosition(d.Kind) { // those take the up and down colors
 			a.drawingColorControl(t, k, "画线颜色", drawColor(d, k), func(h hexColor) {
 				a.remember("color:" + id)
@@ -936,7 +939,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 				{"account", "账户金额", "账户里有多少钱（按报价币计）", "账户", &a.accountPick, account(d), 1, 1e12, 100, func(v float64) { d.Account = v }},
 				riskField(d, &a.riskPick),
 			} {
-				ui.Text(lang.T(f.unit)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Margin(0, 0, 0, 6), s.SingleLine(true))
+				ui.Text(lang.T(f.unit)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Margin(s.Pad(0, 0, 0, 6).Logical()), s.SingleLine(true))
 				pValue := ui.NewSignal(f.cur)
 				ui.NumberInput(pValue, f.lo, f.hi, f.step, preciseInput).OnChange(func() {
 					if !a.drawingLocked(d) {

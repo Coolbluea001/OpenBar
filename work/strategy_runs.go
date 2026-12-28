@@ -936,7 +936,7 @@ func signedAmountNoUnit(v float64) string {
 	if v < 0 {
 		sign = "-"
 	}
-	return sign + strconv.FormatFloat(abs, 'f', 2, 64)
+	return lang.Signed(sign + strconv.FormatFloat(abs, 'f', 2, 64))
 }
 
 // autoOrderCumulativePnL returns, for each row, the running total of the net
@@ -1757,7 +1757,7 @@ func (a *application) autoManagerView(t *ui.Theme, k palette) {
 			}
 		})
 	}
-	ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Padding(0, 28, 24, 16)).Children(func() {
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Padding(mygostyle.Pad(0, 28, 24, 16).Logical())).Children(func() {
 		// --- Running strategies ---
 		// Retained mode only rebuilds a subtree when a signal it read changes.
 		// The stamp covers the rows and the fields they show, so a new run,
@@ -2080,7 +2080,7 @@ func (a *application) buildAutoOrdersView(t *ui.Theme, k palette) {
 			}
 		})
 	}
-	ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Padding(0, 28, 24, 16)).Children(func() {
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Padding(mygostyle.Pad(0, 28, 24, 16).Logical())).Children(func() {
 		// --- Order records ---
 		title := "策略自动交易订单记录"
 		if a.autoArchiveDate != "" {
