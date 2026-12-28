@@ -220,7 +220,13 @@ func TestVegasTunnel(t *testing.T) {
 			}
 		}
 	}
-	inputs := []float64{12, 144, 169, 576, 676, 0, 0, 0xF23645, 0x089981}
+	// The filter line takes the chart's text color: white is lost on a light chart.
+	dark := pine.Pack(19, 23, 34, 255)
+	light := k.script.Run(nil, bars, nil, 0, pine.Env{IntervalMs: 3_600_000, Period: "60", Tick: 0.01, ChartFG: dark})
+	if c := uint32(light.PlotColors[0][len(bars)-1]); c>>8 != uint32(dark)>>8 {
+		t.Errorf("the filter line is %08x on a light chart, want the text's %08x", c, uint32(dark))
+	}
+	inputs := []float64{12, 144, 169, 576, 676, 0, 0, 0x089981, 0xF23645}
 	_, off := runShippedScript(t, "vegas", bars, inputs)
 	for _, j := range []int{0, 3, 4} {
 		if !math.IsNaN(off.Plots[j][len(bars)-1]) {

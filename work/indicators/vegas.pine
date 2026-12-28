@@ -12,9 +12,9 @@ lenLong2 = input.int(676, "长期隧道慢 EMA", minval = 1, group = "周期")
 showLong   = input.bool(true, "显示长期隧道 576/676", group = "显示选项")
 showFilter = input.bool(true, "显示过滤线 EMA12", group = "显示选项")
 
-// 红涨绿跌（国内习惯）：多头隧道红，空头隧道绿
-colBull = input.color(#F23645, "多头色", group = "配色")
-colBear = input.color(#089981, "空头色", group = "配色")
+// 与其他内置指标一致：多头绿，空头红；红涨绿跌在设置里对调
+colBull = input.color(#089981, "多头色", group = "配色")
+colBear = input.color(#F23645, "空头色", group = "配色")
 
 emaFast = ta.ema(close, lenFast)
 emaM1   = ta.ema(close, lenMid1)
@@ -27,7 +27,7 @@ bullLong = emaL1 > emaL2
 midCol   = bullMid ? colBull : colBear
 longCol  = bullLong ? colBull : colBear
 
-pFast = plot(showFilter ? emaFast : na, "过滤线 EMA12", color = color.new(color.white, 25), linewidth = 1)
+pFast = plot(showFilter ? emaFast : na, "过滤线 EMA12", color = color.new(chart.fg_color, 25), linewidth = 1)
 pM1   = plot(emaM1, "隧道 EMA144", color = midCol, linewidth = 2)
 pM2   = plot(emaM2, "隧道 EMA169", color = midCol, linewidth = 2)
 fill(pM1, pM2, color = bullMid ? color.new(colBull, 65) : color.new(colBear, 65), title = "维加斯隧道")
