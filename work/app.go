@@ -55,6 +55,7 @@ type application struct {
 	dps       market.PSX        // Pakistan's shares and indices, from the PSX's Data Portal
 	iss       market.MOEX       // Russia's shares and indices, from the Moscow Exchange's ISS
 	tdw       market.Tadawul    // the Saudi Exchange's shares and TASI, from CNBC
+	caps      market.CryptoCap  // the coins' market caps, from CoinMarketCap
 	dse       market.DSE        // Dhaka's shares and indices, from DSE Intelligence
 	postModel func(func())      // dispatch on the main thread without requesting a window frame
 	post      func(func())      // runs fn on the main thread
@@ -327,6 +328,7 @@ type application struct {
 	alertBars       map[int64]alertBar
 	evaluatedAlerts []priceAlert
 	indAlertSeries  map[int64][]*series
+	listAlerts      map[int64]*listAlert
 	alertID         int64
 	webhookHTTP     *http.Client // posts the alerts' webhooks
 
@@ -399,6 +401,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		twelve: market.TwelveData{HTTP: bin.HTTP, Key: set.TwelveData.key()},
 		dps:    market.PSX{HTTP: bin.HTTP},
 		dse:    market.DSE{HTTP: bin.HTTP},
+		caps:   market.CryptoCap{HTTP: bin.HTTP},
 		iss:    market.MOEX{HTTP: bin.HTTP},
 		tdw:    market.Tadawul{HTTP: bin.HTTP},
 		tq:     tq, post: post, file: file, set: set,
@@ -558,6 +561,7 @@ func (a *application) start() {
 	a.loadExness()
 	a.loadIcons(false)
 	a.spawn(a.syncClock)
+	a.spawn(a.watchListAlerts)
 	a.watchUpdates()
 	a.watchScripts()
 	a.watchSync()
@@ -777,6 +781,8 @@ func (a *application) open(sym, iv string) {
 	case a.hasBarsOf(sym, iv):
 	case market.DaysOnly(sym):
 		iv = "1d"
+	case market.IsCryptoCap(sym):
+		iv = "5m"
 	default: // a market without seconds' bars shows minutes'
 		iv = "1m"
 	}
@@ -1859,7 +1865,8 @@ var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex,
 // and Japanese stocks, the VIX, the Nikkei 225 and currency pairs, Eastmoney for A shares and Hong
 // Kong's, Shinnytech's (TqSdk) for China's futures, the PSX's Data Portal
 // for Pakistan's, the Moscow Exchange's ISS for Russia's, CNBC for Saudi
-// Arabia's, DSE Intelligence for Bangladesh's, its exchange for a coin's.
+// Arabia's, DSE Intelligence for Bangladesh's, CoinMarketCap for the coins'
+// market caps, its exchange for a coin's.
 func (a *application) feedOf(sym string) market.Feed {
 	switch {
 	case a.twelveServes(sym):
@@ -1886,6 +1893,8 @@ func (a *application) feedOf(sym string) market.Feed {
 		return a.tdw
 	case market.IsDSE(sym):
 		return a.dse
+	case market.IsCryptoCap(sym):
+		return a.caps
 	}
 	ex, _ := market.ExchangeOf(sym)
 	return ex.Feed(a.bin.HTTP, sym)
@@ -1911,7 +1920,11 @@ func (a *application) hasSeconds(sym string) bool {
 // hasBarsOf is whether sym's feed has bars of key: of seconds not every one
 // has, and one of days alone has none shorter.
 func (a *application) hasBarsOf(sym, key string) bool {
-	if iv, ok := market.ParseInterval(key); market.DaysOnly(sym) && (key == intradayKey || ok && iv.Intraday()) {
+	iv, ok := market.ParseInterval(key)
+	if market.DaysOnly(sym) && (key == intradayKey || ok && iv.Intraday()) {
+		return false
+	}
+	if market.IsCryptoCap(sym) && (key == intradayKey || ok && !market.HasBars(sym, iv)) {
 		return false
 	}
 	return !secondsKey(key) || a.hasSeconds(sym)
@@ -1993,6 +2006,8 @@ func byFeed(names []string) (groups [][]string) {
 			return "tadawul"
 		case market.IsDSE(n):
 			return "dse"
+		case market.IsCryptoCap(n):
+			return "cryptocap"
 		}
 		ex, _ := market.ExchangeOf(n)
 		if market.IsPerp(n) {
@@ -2008,7 +2023,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul", "dse") {
+	for _, s := range append(order, "yahoo", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul", "dse", "cryptocap") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}
@@ -2506,7 +2521,7 @@ func (a *application) venue(sym string) string {
 		where = lang.T(in.Venue)
 	}
 	if in.Currency != "" {
-		where += " · " + in.Currency
+		where += " · " + lang.T(in.Currency)
 	}
 	if d := a.feedMeta(sym).Delay; d > 0 {
 		return lang.F("%s · 晚 %d 分钟", where, int(d.Minutes()))
