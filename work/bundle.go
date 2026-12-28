@@ -76,7 +76,7 @@ type syncOffer struct {
 func machineOwn(s, from settings) settings {
 	s.TqUser, s.TqPass, s.TqPassIn = from.TqUser, from.TqPass, from.TqPassIn
 	s.Oanda, s.Proxy = from.Oanda, from.Proxy
-	s.TwelveData.Key = from.TwelveData.Key
+	s.TwelveData.Key, s.TwelveData.KeyIn = from.TwelveData.Key, from.TwelveData.KeyIn
 	s.LocalAPI, s.LocalAPIPort = from.LocalAPI, from.LocalAPIPort
 	s.LocalAPIKey, s.AIScripts = from.LocalAPIKey, from.AIScripts
 	s.SyncDir, s.SyncAt = from.SyncDir, from.SyncAt

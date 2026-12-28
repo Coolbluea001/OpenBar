@@ -635,7 +635,7 @@ func (a *application) dataPage(t *ui.Theme, k palette) {
 		ui.TextInput(tqPassValue).OnChange(func() { a.set.TqPass = tqPassValue.Peek() }).Password(true).Key("tq-pass").Style(s.Grow(1), s.MinWidth(0), s.Height(32), s.FontSize(13), s.Background(k.field)).Label(lang.T("快期密码"))
 	})
 	rowHint(func() {
-		ui.Text(lang.T("账号和密码原样存在这台电脑的 OpenBar 设置文件里，只用来登录天勤行情。")).Style(s.FontSize(12), s.TextColor(t.TextMuted))
+		ui.Text(lang.T("密码存在这台电脑的系统凭据库里（没有时存在设置文件里），只用来登录天勤行情。")).Style(s.FontSize(12), s.TextColor(t.TextMuted))
 		ui.Link(lang.T("没有账号？到信易科技免费注册"), "https://www.shinnytech.com/register-intro/")
 	})
 	a.twelveSection(t, k)
@@ -667,7 +667,7 @@ func (a *application) oandaSettings(t *ui.Theme, k palette) {
 			Style(s.Grow(1), s.MinWidth(0), s.Height(32), s.FontSize(13), s.Background(k.field)).Label(lang.T("API Token"))
 	})
 	rowHint(func() {
-		ui.Text(lang.T("Token 在 OANDA 后台「管理 API 访问」里生成，只存在这台电脑的设置文件里。")).Style(s.FontSize(12), s.TextColor(t.TextMuted))
+		ui.Text(lang.T("Token 在 OANDA 后台「管理 API 访问」里生成，只存在这台电脑的系统凭据库里（没有时存在设置文件里）。")).Style(s.FontSize(12), s.TextColor(t.TextMuted))
 		if o.Account != "" && !oandaAccountOK(o.Account) {
 			ui.Text(lang.T("账号是数字和短横线，如 101-001-1234567-001；格式不对时不会读取这个账户的品种。")).Style(s.FontSize(12), s.TextColor(t.TextMuted))
 		}

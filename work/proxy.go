@@ -32,8 +32,6 @@ type proxySettings struct {
 	PassIn string `json:",omitempty"`
 }
 
-const proxyPassKey = "proxy-pass"
-
 var proxyModes = []option{{"", "跟随系统"}, {"http", "HTTP"}, {"https", "HTTPS"}, {"socks5", "SOCKS5"}}
 
 // url is the proxy to go through, nil for the system's.
