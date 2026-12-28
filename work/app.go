@@ -296,6 +296,8 @@ type application struct {
 	signalWebhookBefore, signalMessageBefore                                      string
 	proxyBefore                                                                   proxySettings
 	proxyTest                                                                     proxyTest
+	mailBefore                                                                    mailSettings
+	mailTest                                                                      mailTest
 	langBefore                                                                    string
 	lang                                                                          language
 	page                                                                          int
@@ -387,6 +389,7 @@ type application struct {
 	// suggested ("" when canceled). The tests keep them in.
 	notifyDesktop func(title, body string)
 	alertSound    func()
+	sendMail      func(m mailSettings, subject, body string) error
 	haptic        func() // the tick of a finger held
 	penInk        bool   // the pen drew with the tool in hand: fingers only pan
 	copyText      func(text string)
@@ -451,6 +454,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		cal:            calendarState{HTTP: bin.HTTP, URL: calendarURL},
 		notifyDesktop:  func(string, string) {},
 		alertSound:     func() {},
+		sendMail:       func(mailSettings, string, string) error { return nil },
 		copyText:       func(string) {},
 		copyImage:      func([]byte) error { return errors.New("no clipboard") },
 		saveImage:      func(string, []byte) (string, error) { return "", nil },
@@ -758,7 +762,7 @@ func (a *application) current() (s settings) {
 		s.Chart = a.before
 		s.AShareSource = a.ashareBefore
 		s.AIScripts = a.aiScriptsBefore
-		s.Proxy = a.proxyBefore
+		s.Proxy, s.Mail = a.proxyBefore, a.mailBefore
 	}
 	if i := slices.Index(a.windows, a.front) - 1; a.indEditing && i >= 0 {
 		s.Windows = slices.Clone(s.Windows)

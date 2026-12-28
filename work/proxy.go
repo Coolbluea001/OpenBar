@@ -191,7 +191,7 @@ func proxyErrText(err error) string {
 	return lang.F("连接失败：%s", shorten(text, 160))
 }
 
-// networkPage is the app's own proxy.
+// networkPage is the app's own proxy, and the mail account.
 func (a *application) networkPage(t *ui.Theme, k palette) {
 	p := &a.set.Proxy
 	field := func(label, key, hint string, value *string, password bool) {
@@ -241,4 +241,5 @@ func (a *application) networkPage(t *ui.Theme, k palette) {
 		ui.Text(lang.T(where)).Style(s.FontSize(12), s.TextColor(t.TextMuted))
 		ui.Text(lang.T("不走代理的：本机地址（MT5、本地接口）和通达信行情。不支持 PAC 脚本和 SOCKS4。")).Style(s.FontSize(12), s.TextColor(t.TextMuted))
 	})
+	a.mailSection(t, k)
 }

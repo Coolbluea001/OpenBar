@@ -193,6 +193,9 @@ type settings struct {
 	// every live order's result. See strategy_live.go.
 	TradeNotify notifySettings `json:",omitempty"`
 
+	// Mail is the account alerts are mailed through: see mail.go.
+	Mail mailSettings `json:",omitzero"`
+
 	// OrderConfirm holds the per-action switches for live trade review
 	// dialogs. They are stored as "skip" flags so a settings file written by
 	// an older build keeps the old behaviour: every order asks first.
@@ -378,6 +381,7 @@ func (s *settings) vaulted() []vaultedSecret {
 		{"proxy-pass", &s.Proxy.Pass, &s.Proxy.PassIn},
 		{"oanda-token", &s.Oanda.Token, &s.Oanda.TokenIn},
 		{"twelve-key", &s.TwelveData.Key, &s.TwelveData.KeyIn},
+		{"mail-pass", &s.Mail.Pass, &s.Mail.PassIn},
 	}
 }
 
