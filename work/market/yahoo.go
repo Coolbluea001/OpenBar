@@ -184,9 +184,10 @@ func future(code, name, pinyin string, tick float64) Instrument {
 
 // IsYahoo is whether OpenBar's name for a market is one of Yahoo's: a CME
 // future, a US stock, a Korean, a Japanese, an Indian or a European one,
-// the VIX, the Nikkei 225 or a currency pair.
+// the VIX, the Nikkei 225, a currency pair, or Taiwan's, whose prices are not
+// (Taiwan).
 func IsYahoo(id string) bool {
-	for _, p := range []string{"CME:", "US:", "KRX:", "TSE:", "NSE:", "BSE:", "CBOE:", "TVC:", "FX:", "BMFBOVESPA:"} {
+	for _, p := range []string{"CME:", "US:", "KRX:", "TSE:", "NSE:", "BSE:", "CBOE:", "TVC:", "FX:", "BMFBOVESPA:", "TWSE:", "TPEX:"} {
 		if strings.HasPrefix(id, p) {
 			return true
 		}
