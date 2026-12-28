@@ -25,7 +25,8 @@ const (
 	watchMinW      = 280 // and as narrow and wide as it drags
 	watchMaxW      = 640
 	chartMinW      = 360 // the charts beside it at the narrowest
-	detailMinH     = 120 // the market's detail under the watchlist, as low and high as it drags
+	detailH        = 212 // the market's detail under the watchlist, as it starts
+	detailMinH     = 120 // and as low and high as it drags
 	detailMaxH     = 320
 	watchMinH      = 120 // its band under the charts at the lowest
 	watchCellW     = 300 // a market's row in the band at the narrowest

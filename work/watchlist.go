@@ -988,7 +988,13 @@ func (a *application) watchDetail(t *ui.Theme, k palette) {
 		c := ui.Current()
 		st := &a.set.Chart
 		room := func() float32 { return c.Size().Get().Height - topChrome - 48 - watchBarH - 26 - 120 }
-		height := modelValue(a, func() float32 { return float32(st.WatchDetailH) })
+		height := modelValue(a, func() float32 {
+			h := float32(st.WatchDetailH)
+			if a.mobile && h == detailH && a.watchWidth() < watchW { // the price's change has a line of its own
+				h += 24
+			}
+			return h
+		})
 		detailHeight := func() float32 {
 			if !m.expanded {
 				return 44
