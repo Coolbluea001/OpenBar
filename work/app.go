@@ -1122,6 +1122,8 @@ func (a *application) receiveBars(f *sharedFeed, got []market.Bar, refetch bool)
 				}
 				p.update(f.revision, got, refetch)
 				switch {
+				case c.replay.ahead != nil: // the replay's own bars are far back
+					c.replay.ahead = p.bars
 				case p.reset && c.replay.restoring(): // a timeframe switched to in a replay
 					c.replay.full, c.atStart = p.bars, len(got) < pageSize
 					a.restoreReplay()
@@ -1148,6 +1150,10 @@ func (a *application) receiveBars(f *sharedFeed, got []market.Bar, refetch bool)
 // view stays put; looking at the newest bar, it follows new ones. In a
 // replay they go behind the cut, shown once it ends.
 func (a *application) addBars(got []market.Bar) {
+	if a.replay.ahead != nil {
+		a.replay.ahead, _ = merge(a.replay.ahead, got)
+		return
+	}
 	if a.replay.active {
 		a.replay.full, _ = merge(a.replay.full, got)
 		a.restoreReplay()
@@ -1221,7 +1227,7 @@ func (a *application) loadOlder() {
 				return
 			}
 			a.on(c, func() {
-				if live := a.live(); len(live) == 0 || live[0].T != end+1 {
+				if bars := a.loaded(); len(bars) == 0 || bars[0].T != end+1 {
 					a.older = false
 					a.restoreReplay()
 					a.historyChanged()
@@ -1253,8 +1259,8 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		a.olderFails = 0
 	}
 	a.atStart = err == nil && len(got) < fullPageBars
-	if live := a.live(); len(live) > 0 {
-		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= live[0].T })]
+	if bars := a.loaded(); len(bars) > 0 {
+		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= bars[0].T })]
 	}
 	if len(got) == 0 {
 		return
@@ -1279,7 +1285,7 @@ func (a *application) olderCame(got []market.Bar, err error) {
 	if !a.replay.active || len(a.bars) > 0 { // a replay not reached back to yet shows none
 		a.bars = slices.Concat(got, a.bars)
 	}
-	if a.share != nil {
+	if a.share != nil && a.replay.ahead == nil {
 		a.feedPage = &feedPage{bars: a.live()}
 	}
 	if pinRenko {
