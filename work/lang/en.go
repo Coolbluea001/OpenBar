@@ -1656,6 +1656,8 @@ var en = map[string]string{
 	"回放速度：每秒几根K线":   "Replay speed: bars a second",
 	"已回放到最新 K 线":    "Replayed up to the newest bar",
 	"这个周期取不到回放到的那段 K 线，已退出回放": "This timeframe has no bars back to the replay's time: the replay ended",
+	"取不到回放到的那段 K 线，已退出回放：%s":  "The bars at the replay's time did not come, so the replay ended: %s",
+	"取不到后面的 K 线，回放先停在这里：%s":   "The next bars did not come, so the replay waits here: %s",
 
 	// Types and methods of a Pine script's own.
 	"type 下面要列出字段":                               "List the type's fields below it",
@@ -1705,6 +1707,7 @@ var en = map[string]string{
 	"退出同步回放":     "Exit synced replay",
 	"退出回放，同步的图表一起回到实时行情":         "Exit the replay; the synced charts go back to live too",
 	"这个周期取不到回放到的那段 K 线，同步回放时不显示": "This timeframe has no bars back to the replay's time; it shows none while synced",
+	"取不到回放到的那段 K 线，同步回放时不显示：%s":  "The bars at the replay's time did not come, so it shows none while synced: %s",
 	"回放统计": "Replay stats",
 	"查看模拟交易绩效与成交记录": "View paper trading performance and trade history",
 	"多":                "Long",
