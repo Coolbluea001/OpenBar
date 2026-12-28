@@ -630,7 +630,7 @@ func TestTaiwan(t *testing.T) {
 	}
 	a.saudi.list = []market.Instrument{{ID: "TADAWUL:2330", Code: "2330", Name: "Advanced"}}
 	for q, want := range map[string]string{"2330": "TWSE:2330", "台積電": "TWSE:2330", "环球晶": "TPEX:6488", "00631l": "TWSE:00631L",
-		"taiex": "TWSE:TAIEX", "台湾加权": "TWSE:TAIEX", "加權": "TWSE:TAIEX"} {
+		"taiex": "TWSE:TAIEX", "台湾加权": "TWSE:TAIEX", "加權": "TWSE:TAIEX", "蘋果": "US:AAPL"} {
 		if hits := a.findings(q, 5); len(hits) == 0 || hits[0].Symbol != want {
 			t.Errorf("%s: %v, want %s first", q, hits, want)
 		}
@@ -647,8 +647,9 @@ func TestTaiwan(t *testing.T) {
 func TestTaiwanOnTheChart(t *testing.T) {
 	t.Cleanup(func() { lang.Set("") })
 	for l, want := range map[string][]string{
-		"":   {"台湾证券交易所 · TWD", "实时", "台股", " 台湾加权指数"},
-		"en": {"Taiwan Stock Exchange · TWD", "Live", "Taiwan", " TAIEX"},
+		"":        {"台湾证券交易所 · TWD", "实时", "台股", " 台湾加权指数"},
+		"zh-Hant": {"台灣證券交易所 · TWD", "即時", "台股", " 台灣加權指數"},
+		"en":      {"Taiwan Stock Exchange · TWD", "Live", "Taiwan", " TAIEX"},
 	} {
 		lang.Set(l)
 		a := yahooApp("TWSE:2330", "1h", 3_600_000)

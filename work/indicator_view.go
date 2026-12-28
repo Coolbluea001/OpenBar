@@ -2057,7 +2057,7 @@ func newScript() string {
 	if !lang.Chinese() {
 		return newScriptEn
 	}
-	return newScriptZh
+	return lang.Hant(newScriptZh)
 }
 
 const newScriptEn = `//@version=6

@@ -207,7 +207,7 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 - **macOS 13 及以上**：Apple 芯片下载 `OpenBar-v0.20.11-macos-arm64.dmg`，Intel 下载 `OpenBar-v0.20.11-macos-amd64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
 - **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.11-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
 - **Linux（x64，GTK 4.14 及以上）**：安装 `OpenBar-v0.20.11-linux-amd64.deb`（Debian 13+、Ubuntu 24.04+）或 `OpenBar-v0.20.11-linux-amd64.rpm`（Fedora、openSUSE），会自动装好 GTK 并提供 `openbar` 命令；Arch Linux 下载 `PKGBUILD` 后运行 `makepkg -si`；也可以运行 `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh` 装到当前用户的 `~/.local`，这样应用内更新可用。deb / rpm / PKGBUILD 安装的版本不在应用内更新，随新的安装包升级。
-- **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 外观 › 语言」可手动改，另有测试中的西班牙语和阿拉伯语（界面从右到左），没翻到的显示英文）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
+- **界面语言与自动更新**：默认随系统语言自动切换简体中文、繁體中文或 English（「设置 › 外观 › 语言」可手动改，另有测试中的西班牙语和阿拉伯语（界面从右到左），没翻到的显示英文）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
 
 ### MetaTrader 5
 
@@ -406,6 +406,7 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
   - `CANDLE_LIVE=1 go test -run TestExchangesLive ./market`（Bybit / MEXC，需代理）
   - `CANDLE_LIVE=1 go test -run TestYahooForexLive ./market`（Yahoo 外汇，需代理）
   - `CANDLE_LIVE=1 go test -run TestTencentLive -v ./market`（东财/腾讯双源与自动兜底）
+- **繁体中文**：改完 `work/lang/en.go` 后运行 `go run tools/hant.go` 重新生成 `work/lang/hant.go`；用词不对就改 `tools/hant_words.txt`，不要直接改生成的文件。
 - **多语言校验**：所有中文文案通过 `lang.T` / `lang.F` 翻译至 `work/lang/en.go`，`go test ./lang` 与 `TestEnglishShowsNoChinese` 会强制拦截漏翻。
 - **刷新官网与 README 截图**：英文截图运行 `cd work && CANDLE_README=<目录> CANDLE_README_LANG=en go test -run TestReadmeShots .` 与 `python tools/shots.py <目录> docs/screenshots/en`；中文截图去掉 `CANDLE_README_LANG=en` 输出到 `docs/screenshots`（需 Pillow，可用 `uv run --with pillow python ...`）。
 

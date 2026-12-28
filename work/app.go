@@ -1415,16 +1415,25 @@ func (a *application) findings(query string, limit int) []market.Ticker {
 	return hits[:min(len(hits), limit)]
 }
 
+// taiwanNamed is 1 for a Taiwan share by the name name, else 0.
+func (a *application) taiwanNamed(sym, name string) int {
+	if i, ok := a.taiwan.byID[sym]; ok && a.taiwan.list[i].Name == name {
+		return 1
+	}
+	return 0
+}
+
 // foundFor is what the search finds for query, all of it best first and by
 // section, searched once a query.
 func (a *application) foundFor(query string) *foundCache {
-	q := strings.TrimSpace(query)
+	typed := strings.TrimSpace(query)
+	q := market.Simplified(typed) // as the names are looked through
 	f := &a.found
 	var watch []string
 	if q == "" {
 		watch = a.watchedSymbols()
 	}
-	if !f.done || f.q != q || f.gen != a.searchGen || !slices.Equal(f.watch, watch) {
+	if !f.done || f.q != typed || f.gen != a.searchGen || !slices.Equal(f.watch, watch) {
 		pairs := slices.Concat(a.all, a.perps, a.others)
 		if q == "" {
 			hits := browseHits(pairs, watch, a.oandaList, a.bqList, a.exnessList, a.mt5List)
@@ -1443,7 +1452,10 @@ func (a *application) foundFor(query string) *foundCache {
 			local = slices.Concat(local, []market.Instrument{in})
 		}
 		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.taiwan.list, a.nse.list, a.psx.list, a.moex.list, a.saudi.list, market.Dhaka), a.stocksFor(q), a.zhFound[q], math.MaxInt)
-		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
+		if typed != q { // 台積電, as Taipei lists it, before New York's
+			slices.SortStableFunc(hits, func(x, y market.Ticker) int { return a.taiwanNamed(y.Symbol, typed) - a.taiwanNamed(x.Symbol, typed) })
+		}
+		*f = foundCache{done: true, q: typed, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 	}
 	return f
 }
@@ -1711,7 +1723,7 @@ func (a *application) searchUS(query string) {
 		time.Sleep(searchUSDelay)
 		a.post(func() {
 			defer a.publishUI()
-			if a.searchQuery() != q { // typed on: that query asks
+			if market.Simplified(strings.TrimSpace(a.searchQuery())) != q { // typed on: that query asks
 				if a.usAsking == q {
 					a.usAsking = ""
 				}
@@ -1770,7 +1782,7 @@ func (a *application) wholeCode(q string) bool {
 // are kept by query; one that did not come is asked again when the query
 // comes back.
 func (a *application) searchZh(query string) {
-	q := strings.TrimSpace(query)
+	q := market.Simplified(strings.TrimSpace(query))
 	if !market.HasHan(q) && !codeQuery(q) || a.zhFound[q] != nil || a.zhAsking == q {
 		return
 	}
@@ -1779,7 +1791,7 @@ func (a *application) searchZh(query string) {
 		time.Sleep(searchZhDelay)
 		a.post(func() {
 			defer a.publishUI()
-			if a.searchQuery() != q { // typed on: that query asks
+			if market.Simplified(strings.TrimSpace(a.searchQuery())) != q { // typed on: that query asks
 				if a.zhAsking == q {
 					a.zhAsking = ""
 				}
@@ -2444,11 +2456,14 @@ func (a *application) after(sym string) string {
 			in = d.list[i]
 		}
 	}
+	if market.IsTaiwan(sym) && lang.Traditional() && in.Name != "" { // its own: 台積電
+		return " " + lang.T(in.Name)
+	}
 	if zh, _, _ := strings.Cut(in.Alias, " "); zh != "" && lang.Chinese() { // 英伟达, as the futures read in Chinese
-		return " " + zh
+		return " " + lang.T(zh)
 	}
 	if zh := a.zhNames[sym]; zh != "" && lang.Chinese() { // 闪迪, as Eastmoney calls it
-		return " " + zh
+		return " " + lang.T(zh)
 	}
 	if s, ok := a.infos[sym]; ok && s.Desc != "" {
 		return " " + lang.T(s.Desc)

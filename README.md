@@ -206,7 +206,7 @@ Download `v0.20.11` from [GitHub Releases](https://github.com/margbug01/OpenBar/
 - **macOS 13+**: Download `OpenBar-v0.20.11-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.11-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
 - **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.11-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
 - **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.11-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.11-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
-- **Language & self-updates**: Follows OS locale automatically (English or Simplified Chinese; switchable under **Settings › Appearance › Language**, which also has Spanish and right-to-left Arabic in beta: what is not translated yet shows in English). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
+- **Language & self-updates**: Follows OS locale automatically (English, Simplified or Traditional Chinese; switchable under **Settings › Appearance › Language**, which also has Spanish and right-to-left Arabic in beta: what is not translated yet shows in English). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### MetaTrader 5
 
