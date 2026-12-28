@@ -149,7 +149,7 @@ func (a *application) render() {
 	a.syncBooks()
 	a.shortcuts()
 	layoutState := modelValue(a, func() tabSelection {
-		return tabSelection{a.set.Tab, a.maxed, a.set.Layout}
+		return tabSelection{a.set.Tab, a.maxed, a.set.Layout, a.cells[0]}
 	})
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(func() mygostyle.Color { return paletteState.Get().bg })).Children(func() {
 		chart := func() {
@@ -192,9 +192,13 @@ func (a *application) desktopShell(sk skin, chart func(), watchCol *ui.Signal[fl
 		return panels{a.set.DrawTools, a.set.OrderBook, a.set.GEX, a.set.Chart.WatchFolded, a.set.Chart.Watchlist}
 	})
 	layoutState := modelValue(a, func() tabSelection {
-		return tabSelection{a.set.Tab, a.maxed, a.set.Layout}
+		return tabSelection{a.set.Tab, a.maxed, a.set.Layout, a.cells[0]}
 	})
-	symbol := modelValue(a, func() [2]string { cl := a.activeCell(); return [2]string{cl.symbol, cl.interval} })
+	type marketSelection struct {
+		cell             *cell
+		symbol, interval string
+	}
+	shown := modelValue(a, func() marketSelection { cl := a.activeCell(); return marketSelection{cl, cl.symbol, cl.interval} })
 	tabCount := modelValue(a, func() int { return len(a.tabs) })
 	region(func(t *ui.Theme, k palette) {
 		type strip struct {
@@ -202,15 +206,17 @@ func (a *application) desktopShell(sk skin, chart func(), watchCol *ui.Signal[fl
 			market     string
 			bar        ui.TitleBar
 		}
-		ui.DynamicOn(func() strip { return strip{tabCount.Get(), layoutState.Get().tab, symbol.Get()[0], c.TitleBar().Get()} }, func(state strip) { a.tabBar(t, k, state.bar) })
+		ui.DynamicOn(func() strip {
+			return strip{tabCount.Get(), layoutState.Get().tab, shown.Get().symbol, c.TitleBar().Get()}
+		}, func(state strip) { a.tabBar(t, k, state.bar) })
 	})
 	region(func(t *ui.Theme, k palette) {
 		type toolbarSelection struct {
-			symbol [2]string
+			market marketSelection
 			fold   int
 		}
 		ui.DynamicOn(func() toolbarSelection {
-			return toolbarSelection{symbol.Get(), a.foldSignal.Get()}
+			return toolbarSelection{shown.Get(), a.foldSignal.Get()}
 		}, func(_ toolbarSelection) {
 			a.toolbar(t, k)
 		})
@@ -238,6 +244,7 @@ func (a *application) desktopShell(sk skin, chart func(), watchCol *ui.Signal[fl
 type tabSelection struct {
 	tab, zoom int
 	layout    string
+	first     *cell // the tab after one gone takes its place, and often its layout
 }
 
 // skin is a window's colors, language and zoom as the settings have them.
@@ -834,7 +841,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				cursor = mygostyle.CursorResizeRow
 			case a.drag == dragDrawing || a.drag == dragChart && math.Hypot(float64(hx-a.pressX), float64(hy-a.pressY)) > 3:
 				dot = true
-			case a.drag == dragAxis || a.drag == dragPaneAxis || a.drag == dragPaper || (len(a.bars) > 0 && hx > a.plotW && hy < a.boxH-timeH):
+			case a.drag == dragAxis || a.drag == dragPaneAxis || a.drag == dragPaper || a.drag == dragAlert || (len(a.bars) > 0 && hx > a.plotW && hy < a.boxH-timeH):
 				cursor = mygostyle.CursorResizeNS
 			case len(a.bars) == 0 || hx > a.plotW:
 				cursor = mygostyle.CursorDefault
@@ -848,6 +855,8 @@ func (a *application) chart(t *ui.Theme, k palette) {
 					dot = true
 				} else if d != nil {
 					cursor = mygostyle.CursorPointer
+				} else if _, ok := a.alertLineAt(hx, hy); ok && a.drag == dragNone {
+					cursor = mygostyle.CursorResizeNS
 				}
 			}
 			if dot {
@@ -862,7 +871,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			bottom := a.boxH - zoomBarB
 			nearZoom.Set(over && a.plotW >= zoomBarW+8 && hx >= left-zoomBarSlack && hx <= left+zoomBarW+zoomBarSlack && hy >= bottom-zoomChip-zoomBarSlack && hy <= bottom+zoomBarSlack)
 			if movePlus != nil {
-				movePlus(hx, hy, over)
+				movePlus(hx, hy, over && !a.draggingLine())
 			}
 			a.findCross(cl, hx, hy, over)
 			for _, other := range a.cells[:min(layoutCells(a.set.Layout), len(a.cells))] {
@@ -1436,7 +1445,7 @@ func (a *application) chartInput(ev ui.PointerEvent) bool {
 	if picking && ev.Y < a.boxH-timeH && a.pickInput(ev) {
 		return true
 	}
-	if a.paperInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis) {
+	if a.paperInput(ev) || a.alertInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis) {
 		return true
 	}
 

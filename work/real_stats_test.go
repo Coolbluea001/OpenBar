@@ -195,3 +195,27 @@ func TestComputeRealStatsPairsPerSymbol(t *testing.T) {
 		}
 	}
 }
+
+// Exness's own figures are the live report's: a lot is not a unit, and a
+// yen pair gains yen, so prices times lots are not the account's money.
+func TestComputeRealStatsExnessProfits(t *testing.T) {
+	orders := []trading.Order{
+		{ID: "1", Symbol: "USDJPY", Side: "buy", Status: "filled", Filled: "1", AvgPrice: "150", Time: "2026-12-20T10:00:00Z"},
+		{ID: "2", Symbol: "USDJPY", Side: "sell", Status: "filled", Filled: "1", AvgPrice: "150.3", Time: "2026-12-20T11:00:00Z", PnL: "199.60", EntryPrice: "150"},
+		// Opened before the history starts: closed all the same.
+		{ID: "3", Symbol: "XAUUSD", Side: "buy", Status: "filled", Filled: "0.1", AvgPrice: "2400", Time: "2026-12-20T12:00:00Z", PnL: "-50.00"},
+	}
+	st := computeRealStats(trading.Config{Exchange: trading.Exness, Market: trading.Perpetual}, orders, 1149.6, 0)
+	if !almostEq(st.RealizedPnL, 149.6, 1e-9) || st.TotalTrades != 2 || st.Wins != 1 || st.Losses != 1 || !almostEq(st.Initial, 1000, 1e-9) {
+		t.Fatalf("stats %+v", st)
+	}
+	if _, ok := st.PnLByOrder["1"]; ok || !almostEq(st.PnLByOrder["2"], 199.6, 1e-9) || !almostEq(st.PnLByOrder["3"], -50, 1e-9) {
+		t.Fatalf("by order %v", st.PnLByOrder)
+	}
+	if tr := st.Closed[0]; tr.Side != "long" || tr.OpenPrice != 150 || tr.ClosePrice != 150.3 || !almostEq(tr.ReturnPct, 0.2, 1e-9) {
+		t.Fatalf("the long %+v", tr)
+	}
+	if tr := st.Closed[1]; tr.Side != "short" || tr.OpenPrice != 0 || tr.ReturnPct != 0 {
+		t.Fatalf("the short %+v", tr)
+	}
+}

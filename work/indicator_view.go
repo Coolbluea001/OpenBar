@@ -427,28 +427,26 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			s := a.seriesFor(ind)
 			if kind.key == "vpvr" {
 				var spans []ui.Span
-				_, _, _, showVA := vpvrParams(ind)
+				_, showPOC, showVA := vpvrShows(ind, kind)
 				pocCol, vaCol := ind.color(kind, 1), ind.color(kind, 2)
 				var prof vpvrProfile
 				if from, to, ok := a.visibleSpan(); ok {
 					prof = a.vpvrProfile(ind, from, to)
 				}
-				if len(prof.Bins) > 0 {
-					spans = append(spans, span("POC "+a.valueTextPrec(kind, prof.POC, ind.precision(kind)), 12, pocCol, 0))
-					if showVA {
-						spans = append(spans,
-							span("  VAH "+a.valueTextPrec(kind, prof.VAH, ind.precision(kind)), 12, vaCol, 0),
-							span("  VAL "+a.valueTextPrec(kind, prof.VAL, ind.precision(kind)), 12, vaCol, 0),
-						)
+				value := func(v float64) string {
+					if len(prof.Bins) == 0 {
+						return "—"
 					}
-				} else {
-					spans = append(spans, span("POC —", 12, pocCol, 0))
-					if showVA {
-						spans = append(spans,
-							span("  VAH —", 12, vaCol, 0),
-							span("  VAL —", 12, vaCol, 0),
-						)
-					}
+					return a.valueTextPrec(kind, v, ind.precision(kind))
+				}
+				if showPOC {
+					spans = append(spans, span("POC "+value(prof.POC), 12, pocCol, 0))
+				}
+				if showVA {
+					spans = append(spans,
+						span("  VAH "+value(prof.VAH), 12, vaCol, 0),
+						span("  VAL "+value(prof.VAL), 12, vaCol, 0),
+					)
 				}
 				return spans
 			}

@@ -195,3 +195,38 @@ func TestTabletTrackpadOpensTheMenu(t *testing.T) {
 		t.Error("the secondary button opened no menu")
 	}
 }
+
+// A finger or pen panning over an alert's line leaves its price; a trackpad
+// drags it.
+func TestFingerLeavesAlertLines(t *testing.T) {
+	onTouchScreens(t, func(t *testing.T, a *application, tt *ui.Tester, cl *cell, mid ui.Point) {
+		price := a.roundPrice(a.symbol, cl.shown.at(mid.Y-cl.chartEl.Bounds().Y, cl.axis))
+		a.set.Alerts = []priceAlert{{ID: 1, Symbol: a.symbol, Cond: "cross", Price: price, Active: true}}
+		a.publishUI()
+		tt.Frame()
+		if _, ok := a.alertLineAt(mid.X-cl.chartEl.Bounds().X, mid.Y-cl.chartEl.Bounds().Y); !ok {
+			t.Fatal("no line under the finger")
+		}
+		offset := cl.view.offset
+		tt.FingerDown(mid)
+		tt.FingerUp(swipe(tt, mid, 60, 40))
+		if a.set.Alerts[0].Price != price || cl.view.offset == offset {
+			t.Fatalf("a finger: alert at %v from %v, offset %v from %v", a.set.Alerts[0].Price, price, cl.view.offset, offset)
+		}
+		tt.Advance(3 * time.Second)
+		tt.Frame()
+		tt.ReleaseButton(penOn(tt, mid, 0, 40), 0)
+		if a.set.Alerts[0].Price != price {
+			t.Fatalf("a pen moved the alert to %v from %v", a.set.Alerts[0].Price, price)
+		}
+		tt.Advance(3 * time.Second)
+		tt.Frame()
+		y := cl.chartEl.Bounds().Y
+		a.on(cl, func() { m := a.mapper(); y += m.y(price) })
+		tt.UsePointer(ui.PointerMouse, 0)
+		tt.Drag(ui.Point{X: mid.X, Y: y}, ui.Point{X: mid.X, Y: y + 40})
+		if a.set.Alerts[0].Price >= price {
+			t.Errorf("a trackpad left the alert at %v", a.set.Alerts[0].Price)
+		}
+	})
+}

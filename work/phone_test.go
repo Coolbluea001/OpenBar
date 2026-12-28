@@ -578,3 +578,24 @@ func TestPhoneReplayControlsAndReportFit(t *testing.T) {
 		}
 	}
 }
+
+// How an alert tells fits the narrowest phone in the longer languages.
+func TestPhoneAlertNotifyFits(t *testing.T) {
+	for _, l := range []string{"zh", "en", "es", "ar"} {
+		for _, w := range []float32{360, 393} {
+			lang.Set(l)
+			t.Cleanup(func() { lang.Set("") })
+			a, tt := phoneApp(w, 1400)
+			a.openAlerts(0)
+			tt.Frame()
+			tt.Frame()
+			shot(t, tt, "phone-notify-"+l)
+			for _, s := range []string{"弹出提示", "系统通知", "声音", "Webhook"} {
+				r, ok := tt.Find(lang.T(s))
+				if !ok || r.X < 16 || r.X+r.W > w-16 {
+					t.Errorf("%s, %v wide: %s at %+v", l, w, lang.T(s), r)
+				}
+			}
+		}
+	}
+}

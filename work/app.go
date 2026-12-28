@@ -40,6 +40,7 @@ const (
 	dragPaneAxis // an indicator's pane's price axis
 	dragMeasure  // the measure being stretched
 	dragPaper    // a paper position's stop-loss or take-profit (grab)
+	dragAlert    // an alert's line (alertGrab)
 )
 
 // application is the window's state. Everything here belongs to the main
@@ -384,6 +385,7 @@ type application struct {
 	// a PNG put on the clipboard, and files saved where the user picks, name
 	// suggested ("" when canceled). The tests keep them in.
 	notifyDesktop func(title, body string)
+	alertSound    func()
 	haptic        func() // the tick of a finger held
 	penInk        bool   // the pen drew with the tool in hand: fingers only pan
 	copyText      func(text string)
@@ -444,6 +446,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		news:           newsState{HTTP: bin.HTTP, URL: yahooNewsURL},
 		cal:            calendarState{HTTP: bin.HTTP, URL: calendarURL},
 		notifyDesktop:  func(string, string) {},
+		alertSound:     func() {},
 		copyText:       func(string) {},
 		copyImage:      func([]byte) error { return errors.New("no clipboard") },
 		saveImage:      func(string, []byte) (string, error) { return "", nil },
