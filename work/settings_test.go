@@ -896,3 +896,31 @@ func TestSettingsRowsFit(t *testing.T) {
 		}
 	}
 }
+
+// A chart's zoom is in the settings file once the app closes, and is there
+// again when it opens; 分时 fits its session instead.
+func TestZoomIsKeptForTheNextStart(t *testing.T) {
+	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	tt.Frame()
+	x, y := win(a, 500, 200)
+	tt.Wheel(testPoint(x, y), 0, 120, false, 0)
+	tt.Advance(time.Second)
+	tt.Frame()
+	zoomed := a.view.spacing
+	if zoomed == defaultView().spacing {
+		t.Fatal("the wheel did not zoom")
+	}
+	a.shutdown()
+
+	next := testAppFrom(loadSettings(a.file))
+	if got := next.view; got.spacing != zoomed || got.offset != next.home() {
+		t.Fatalf("opened at %+v, want the zoom %v at the newest bar", got, zoomed)
+	}
+
+	next.interval = intradayKey
+	if got := next.cell.saved().Spacing; got != 0 {
+		t.Fatalf("分时's fit %v was saved", got)
+	}
+}

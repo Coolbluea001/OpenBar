@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -146,10 +147,12 @@ func newCell(cs chartSettings, st style) *cell {
 			Hidden: sp.Hidden,
 		})
 	}
+	v := defaultView()
+	v.spacing = cmp.Or(cs.Spacing, v.spacing)
 	return &cell{
 		symbol: cs.Symbol, interval: cs.Interval, indicators: cs.Indicators, compares: compares,
 		indCollapsed: cs.IndCollapsed, compareAutoPct: cs.CompareAutoPct,
-		view: defaultView(), scaleMode: st.Scale, homeShown: float32(st.RightBars),
+		view: v, scaleMode: st.Scale, homeShown: float32(st.RightBars),
 		series: map[int64]*series{}, paneViews: map[int64]*paneView{}, textBox: map[int64]ui.Rect{},
 	}
 }
@@ -160,8 +163,12 @@ func (c *cell) saved() chartSettings {
 	for _, cs := range c.compares {
 		compares = append(compares, compareSpec{Symbol: cs.Symbol, Color: cs.Color, Hidden: cs.Hidden})
 	}
+	spacing := c.view.spacing
+	if c.interval == intradayKey || spacing == defaultView().spacing { // 分时 fits its session anew
+		spacing = 0
+	}
 	return chartSettings{Symbol: c.symbol, Interval: c.interval, Indicators: c.indicators, Compares: compares,
-		IndCollapsed: c.indCollapsed, CompareAutoPct: c.compareAutoPct}
+		IndCollapsed: c.indCollapsed, CompareAutoPct: c.compareAutoPct, Spacing: spacing}
 }
 
 // on runs fn with c as the cell, as for building, drawing or handling it.
