@@ -56,6 +56,7 @@ type application struct {
 	twelve    market.TwelveData // the pairs and the late markets, with the user's key in use
 	dps       market.PSX        // Pakistan's shares and indices, from the PSX's Data Portal
 	iss       market.MOEX       // Russia's shares and indices, from the Moscow Exchange's ISS
+	tw        market.Taiwan     // Taiwan's two exchanges' shares and the TAIEX, from them and Yahoo
 	tdw       market.Tadawul    // the Saudi Exchange's shares and TASI, from CNBC
 	caps      market.CryptoCap  // the coins' market caps, from CoinMarketCap
 	dse       market.DSE        // Dhaka's shares and indices, from DSE Intelligence
@@ -138,6 +139,7 @@ type application struct {
 	nse            stockDir                       // India's NSE shares, from the NSE's list
 	psx            stockDir                       // Pakistan's shares and funds, from the PSX's list
 	moex           stockDir                       // the Moscow Exchange's TQBR shares, from ISS's list
+	taiwan         stockDir                       // Taiwan's shares and funds, from its two exchanges' lists
 	saudi          stockDir                       // the Saudi Exchange's stocks, from stockanalysis.com's list
 	// oandaList are the markets the OANDA account has, read with its token;
 	// oandaKinds is the section of the search each is filed under.
@@ -412,6 +414,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		dse:    market.DSE{HTTP: bin.HTTP},
 		caps:   market.CryptoCap{HTTP: bin.HTTP},
 		iss:    market.MOEX{HTTP: bin.HTTP},
+		tw:     market.Taiwan{},
 		tdw:    market.Tadawul{HTTP: bin.HTTP},
 		tq:     tq, post: post, file: file, set: set,
 		usFound: map[string][]market.Instrument{}, usNames: map[string]string{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{},
@@ -424,6 +427,8 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 			fetch: func(ctx context.Context) ([]byte, error) { return market.PSXList(ctx, bin.HTTP) }},
 		moex: stockDir{file: "moex-symbols.json", parse: market.ParseMOEXList,
 			fetch: func(ctx context.Context) ([]byte, error) { return market.MOEXList(ctx, bin.HTTP) }},
+		taiwan: stockDir{file: "taiwan-symbols.json", parse: market.ParseTaiwanList,
+			fetch: func(ctx context.Context) ([]byte, error) { return market.TaiwanList(ctx, bin.HTTP) }},
 		saudi: stockDir{file: "tadawul-symbols.json", parse: market.ParseTadawulList,
 			fetch: func(ctx context.Context) ([]byte, error) { return market.TadawulList(ctx, bin.HTTP) }},
 		bqFetch:        func(ctx context.Context) ([]byte, error) { return market.BiquoteList(ctx, bin.HTTP) },
@@ -1434,7 +1439,7 @@ func (a *application) foundFor(query string) *foundCache {
 			in.Alias = q // found by the ticker as it was written
 			local = slices.Concat(local, []market.Instrument{in})
 		}
-		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.nse.list, a.psx.list, a.moex.list, a.saudi.list, market.Dhaka), a.stocksFor(q), a.zhFound[q], math.MaxInt)
+		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.taiwan.list, a.nse.list, a.psx.list, a.moex.list, a.saudi.list, market.Dhaka), a.stocksFor(q), a.zhFound[q], math.MaxInt)
 		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 	}
 	return f
@@ -1495,7 +1500,7 @@ func (a *application) loadStocks() {
 }
 
 func (a *application) stockDirs() []*stockDir {
-	return []*stockDir{&a.us, &a.nse, &a.psx, &a.moex, &a.saudi}
+	return []*stockDir{&a.us, &a.nse, &a.psx, &a.moex, &a.saudi, &a.taiwan}
 }
 
 // loadDir reads d's list from the cache folder or, a week old or missing,
@@ -1883,6 +1888,8 @@ func (a *application) feedOf(sym string) market.Feed {
 	switch {
 	case a.twelveServes(sym):
 		return a.twelve
+	case market.IsTaiwan(sym):
+		return a.taiwanFeed()
 	case market.IsYahoo(sym):
 		return a.yahoo
 	case market.IsEastmoney(sym):
@@ -1910,6 +1917,13 @@ func (a *application) feedOf(sym string) market.Feed {
 	}
 	ex, _ := market.ExchangeOf(sym)
 	return ex.Feed(a.bin.HTTP, sym)
+}
+
+// taiwanFeed is Taiwan's markets', with Yahoo as the rest of the app asks it.
+func (a *application) taiwanFeed() market.Taiwan {
+	t := a.tw
+	t.Yahoo = a.yahoo
+	return t
 }
 
 // hasSeconds is whether sym's feed has bars of seconds: Binance's spot
@@ -1972,7 +1986,7 @@ func (a *application) barFeedFor(sym, iv string) market.Feed {
 // future's in the regular trading hours only when the settings say. It reads
 // the settings, so it is called on the main thread and the feed handed on.
 func (a *application) barFeedOf(sym string) market.Feed {
-	if market.IsYahoo(sym) && !a.twelveServes(sym) {
+	if market.IsYahoo(sym) && !market.IsTaiwan(sym) && !a.twelveServes(sym) {
 		y := a.yahoo
 		y.RTH, y.ETH = a.set.FuturesRTH, a.set.StocksETH
 		return y
@@ -1996,6 +2010,8 @@ func (a *application) rth() bool {
 func byFeed(names []string) (groups [][]string) {
 	source := func(n string) string {
 		switch {
+		case market.IsTaiwan(n):
+			return "taiwan"
 		case market.IsYahoo(n):
 			return "yahoo"
 		case market.IsEastmoney(n):
@@ -2035,7 +2051,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul", "dse", "cryptocap") {
+	for _, s := range append(order, "yahoo", "taiwan", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul", "dse", "cryptocap") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}
