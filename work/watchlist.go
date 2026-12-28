@@ -34,7 +34,7 @@ var indexSections = map[string]string{"TVC:NI225": "jp", "TVC:SPX": "us", "TVC:I
 // venueSections are the data sources that are no asset class of their own: a
 // market of theirs goes into a section of the source, which shows while one of
 // its markets is watched.
-var venueSections = []watchSection{{"oanda", "Oanda"}, {"bq", "Biquote"}, {"exness", "Exness"}, {"mt5", "MT5"}}
+var venueSections = []watchSection{{"oanda", "Oanda"}, {"bq", "Biquote"}, {"exness", "Exness"}, {"mt5", "MT5"}, {"cap", "加密市值"}}
 
 // sectionOf is the section a market goes in.
 func sectionOf(sym string) string {
@@ -78,6 +78,8 @@ func sectionOf(sym string) string {
 		return "mt5"
 	case market.IsBiquote(sym):
 		return "bq"
+	case market.IsCryptoCap(sym):
+		return "cap"
 	case market.IsPerp(sym):
 		return "perp"
 	}

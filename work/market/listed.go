@@ -99,6 +99,11 @@ var Indices = []Instrument{
 	dseIndex("CDSET", "孟加拉 CDSET 指数", "CNI DSE Select Index Dhaka Bangladesh"),
 	{ID: "BVB:BET", Code: "BET", Name: "布加勒斯特 BET 指数", Alias: "Bucharest BET Index", Pinyin: "bu jia le si te", Ticker: "^BET.RO", Tick: 0.01, Index: true,
 		HoursOnly: true, Loc: bucharest, Opens: hm(10, 0), Closes: hm(18, 0), Delay: 15 * time.Minute, Venue: "布加勒斯特证券交易所", Currency: "RON"},
+	capIndex("BTC.D", "比特币市值占比", "Bitcoin Dominance BTCD", "%"),
+	capIndex("ETH.D", "以太坊市值占比", "Ethereum Dominance ETHD", "%"),
+	capIndex("TOTAL", "加密货币总市值", "Total Crypto Market Cap", "十亿美元"),
+	capIndex("TOTAL2", "加密货币总市值（除比特币）", "Total Crypto Market Cap Excluding BTC", "十亿美元"),
+	capIndex("TOTAL3", "加密货币总市值（除比特币和以太坊）", "Total Crypto Market Cap Excluding BTC and ETH", "十亿美元"),
 	gpwIndex("WIG20", "波兰 WIG20 指数"),
 	gpwIndex("WIG", "波兰 WIG 指数"),
 	gpwIndex("MWIG40", "波兰 mWIG40 指数"),
@@ -315,7 +320,7 @@ func IsEastmoney(id string) bool {
 // IsListed is whether a market is one of an exchange's, a future, a stock
 // or an index, rather than Binance's.
 func IsListed(id string) bool {
-	return IsYahoo(id) || IsEastmoney(id) || IsCnFuture(id) || IsPSX(id) || IsMOEX(id) || IsTadawul(id) || IsDSE(id)
+	return IsYahoo(id) || IsEastmoney(id) || IsCnFuture(id) || IsPSX(id) || IsMOEX(id) || IsTadawul(id) || IsDSE(id) || IsCryptoCap(id)
 }
 
 // session is when a market trades on a day, from its open: the morning's and
