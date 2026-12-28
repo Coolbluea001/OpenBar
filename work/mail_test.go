@@ -155,7 +155,7 @@ func TestAlertsByMail(t *testing.T) {
 	if said := a.notices[len(a.notices)-1].text; !strings.Contains(said, "no route") {
 		t.Errorf("a failure says %q", said)
 	}
-	if data, _, err := a.bundle(time.Now()); err != nil || strings.Contains(string(data), "app-pass") || strings.Contains(string(data), "smtp.example.com") {
+	if data, err := a.bundle(time.Now()); err != nil || strings.Contains(string(data), "app-pass") || strings.Contains(string(data), "smtp.example.com") {
 		t.Errorf("an export has the account: %v", err)
 	}
 }

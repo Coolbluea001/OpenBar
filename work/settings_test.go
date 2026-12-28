@@ -583,7 +583,7 @@ func TestConfigBundleExportImport(t *testing.T) {
 // What is not a bundle this version takes leaves the setup as it was.
 func TestConfigBundleRefused(t *testing.T) {
 	a := setupApp(t)
-	good, _, err := a.bundle(time.Now())
+	good, err := a.bundle(time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -623,23 +623,23 @@ func TestConfigBundleRefused(t *testing.T) {
 	}
 }
 
-// Two machines choosing one sync folder share their setup: the second
-// picks whose to keep, then each takes what the other changes, while the
-// user is free, and neither writes the folder for what it has already.
+// Two machines choosing one sync folder share their setup: the second's
+// merges with the folder's, then each takes what the other changes, while
+// the user is free, and neither writes the folder for what it has already.
 func TestSyncFolder(t *testing.T) {
-	before := syncDelay
-	syncDelay = 0
-	t.Cleanup(func() { syncDelay = before })
+	noSyncDelay(t)
 	dir := t.TempDir()
-	bundle := filepath.Join(dir, bundleFile)
+	file := filepath.Join(dir, syncFile)
 	a := setupApp(t)
 	a.spawn = func(f func()) { f() }
 	a.syncer.pickDir = func() (string, error) { return dir, nil }
 	ta := syncPageOf(t, a)
 	click(t, ta, "选择同步文件夹")
-	if _, err := os.Stat(bundle); err != nil || a.set.SyncDir != dir || !ta.HasText("上次同步") {
-		t.Fatalf("choosing the folder wrote no bundle: %v, dir %q", err, a.set.SyncDir)
+	if _, err := os.Stat(file); err != nil || a.set.SyncDir != dir || !ta.HasText("上次同步") {
+		t.Fatalf("choosing the folder wrote no file: %v, dir %q", err, a.set.SyncDir)
 	}
+	shot(t, ta, "sync-folder")
+	click(t, ta, "取消")
 
 	b := testApp()
 	b.indDir, b.file = t.TempDir(), filepath.Join(t.TempDir(), "settings.json")
@@ -647,13 +647,13 @@ func TestSyncFolder(t *testing.T) {
 	b.syncer.pickDir = func() (string, error) { return dir, nil }
 	tb := syncPageOf(t, b)
 	click(t, tb, "选择同步文件夹")
-	if b.set.SyncDir != "" || !tb.HasText("用文件夹里的") {
-		t.Fatal("a folder holding a setup did not ask whose to keep")
-	}
-	shot(t, tb, "sync-offer")
-	click(t, tb, "用文件夹里的")
-	if b.set.SyncDir != dir || !slices.Equal(b.set.Watch, a.set.Watch) || loadSettings(b.file).SyncDir != dir {
+	if b.set.SyncDir != dir || !slices.Equal(b.set.Watch, a.set.Watch) || loadSettings(b.file).SyncDir != dir || b.dialog {
 		t.Fatalf("took %v through %q", b.set.Watch, b.set.SyncDir)
+	}
+	if !slices.ContainsFunc(tb.Texts(), func(s string) bool {
+		return strings.HasPrefix(s, "已和文件夹里的配置合并，原来的备份在 ")
+	}) {
+		t.Fatalf("no word of the merge: %v", tb.Texts())
 	}
 
 	a.set.Watch = append(a.set.Watch, "SOLUSDT")
@@ -662,11 +662,11 @@ func TestSyncFolder(t *testing.T) {
 	if !slices.Contains(b.set.Watch, "SOLUSDT") {
 		t.Fatalf("the other machine's change did not come: %v", b.set.Watch)
 	}
-	held, _ := os.ReadFile(bundle)
+	held, _ := os.ReadFile(file)
 	b.save()
 	a.pullSync()
 	a.save()
-	if now, _ := os.ReadFile(bundle); string(now) != string(held) {
+	if now, _ := os.ReadFile(file); string(now) != string(held) {
 		t.Fatal("a machine wrote the folder again for the setup it already had")
 	}
 
@@ -683,18 +683,10 @@ func TestSyncFolder(t *testing.T) {
 		t.Fatal("the change waiting for the dialog did not come once it closed")
 	}
 
-	a.set.Watch = append(a.set.Watch, "ADAUSDT") // from a machine whose clock is an hour behind
-	late, _, _ := a.bundle(b.set.SyncAt.Add(-time.Hour))
-	write(t, bundle, string(late))
+	os.Remove(file)
 	b.pullSync()
-	if !slices.Contains(b.set.Watch, "ADAUSDT") {
-		t.Fatal("a bundle stamped before the last sync, by a clock behind, was not taken")
-	}
-
-	os.Remove(bundle)
-	b.pullSync()
-	if _, err := os.Stat(bundle); err != nil {
-		t.Fatal("a bundle gone from the folder was not written again")
+	if _, err := os.Stat(file); err != nil {
+		t.Fatal("a file gone from the folder was not written again")
 	}
 }
 

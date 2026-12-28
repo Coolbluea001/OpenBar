@@ -105,7 +105,7 @@ func (a *application) selected() *drawing {
 }
 
 func (a *application) newID() int64 {
-	a.nextID++
+	a.nextID = nextID(a.nextID)
 	return a.nextID
 }
 

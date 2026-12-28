@@ -1,0 +1,932 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"maps"
+	"math"
+	"math/rand/v2"
+	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"candle/lang"
+)
+
+// The sync folder, which iCloud Drive, OneDrive, Dropbox or Syncthing keeps
+// alike on every machine, holds the setup as items: a market of the
+// watchlist, a drawing, an alert, a note, a script are one each, stamped with
+// when it last changed. A machine merges the folder's items with its own, the
+// later of each winning, so that what two machines change apart is kept from
+// both. An item deleted leaves its stamp behind, for the others to delete it
+// too. The charts open, the windows, the accounts and what machineOwn lists
+// stay each machine's own.
+
+// syncItem is one item: its value, none once deleted, and when it changed,
+// in Unix ms.
+type syncItem struct {
+	V json.RawMessage `json:"v,omitempty"`
+	T int64           `json:"t"`
+}
+
+// syncDoc is the folder's file. Version 1 was a configBundle, the whole
+// setup, which the last machine to write it won.
+type syncDoc struct {
+	App     string              `json:"app"`
+	Version int                 `json:"version"`
+	Saved   time.Time           `json:"saved"`
+	Items   map[string]syncItem `json:"items"`
+}
+
+// syncState is what this machine knows of its last sync, kept beside the
+// settings: the items as merged then, and the sum of each as this machine
+// had it. What differs from its sum now changed here since. An item this
+// version cannot hold, from a newer one, has no sum, and so is not taken for
+// one deleted here. It counts only with settings of the same SyncAt: others,
+// put back from a backup say, would look as if all since had been deleted.
+type syncState struct {
+	syncDoc
+	Held map[string]string `json:"held"`
+}
+
+const syncFile, syncStateFile, syncVersion = "OpenBar-sync.json", "OpenBar-sync-state.json", 2
+
+// syncDelay is how long after a change the sync folder gets it, once for
+// the changes that come together; syncEvery how often it is looked at.
+var syncDelay, syncEvery = 2 * time.Second, 3 * time.Second
+
+// syncer is the state of the sync folder, and the dialogs asking for a file
+// or a folder.
+type syncer struct {
+	watching bool
+	folder   *syncFolder
+	saveFile func(name string, data []byte) (string, error) // where an export goes, "" for none
+	openFile func() ([]byte, error)                         // what to import, nil for none
+	pickDir  func() (string, error)                         // the sync folder, "" for none
+	pending  bool                                           // a push waits for syncDelay
+	reading  bool                                           // the folder's file is being read
+	mod      time.Time                                      // the folder's file as last merged
+	state    *syncState                                     // as last saved, nil until read
+	err      string                                         // why the folder does not sync
+}
+
+// syncFolder shares only the last observed timestamp with the polling goroutine.
+// Changing directories retires the poller, including its timer.
+type syncFolder struct {
+	dir  string
+	stop chan struct{}
+	mod  atomic.Pointer[time.Time]
+}
+
+// syncedPrefs are the settings synced whole, by field; localLook the fields
+// of the style that fit one machine's screen, which stay there.
+var (
+	syncedPrefs = []string{"Magnet", "StrongMagnet", "SnapIndicators", "DrawColors", "DrawDefaults", "Keys",
+		"FavIntervals", "CustomIntervals", "FavKinds", "FavTools", "Sections", "WatchCols"}
+	localLook = []string{"Watchlist", "WatchH", "WatchW", "WatchDetail", "WatchDetailH", "WatchFolded", "Zoom", "TabWidth"}
+)
+
+// syncKey is an item's key: what it is and its names, each escaped. All but
+// the last say which list it is in.
+func syncKey(parts ...string) string {
+	out := make([]string, len(parts))
+	for i, p := range parts {
+		out[i] = url.PathEscape(p)
+	}
+	return strings.Join(out, "/")
+}
+
+const orderKey, scriptPrefix = "order/", "script/"
+
+// syncItems are the items s holds, by key.
+func syncItems(s settings) (map[string]json.RawMessage, error) {
+	out := map[string]json.RawMessage{}
+	var failed error
+	put := func(key string, v any) {
+		data, err := json.Marshal(v)
+		if err != nil {
+			failed = err
+		}
+		out[key] = data
+	}
+	order := func(list string, names []string) {
+		if len(names) > 1 {
+			put(orderKey+list, names)
+		}
+	}
+	each := func(names []string, v any, list ...string) {
+		for _, n := range names {
+			put(syncKey(append(slices.Clone(list), n)...), v)
+		}
+		order(syncKey(list...), names)
+	}
+
+	each(s.Watch, true, "watch")
+	for sym, f := range s.Flags {
+		put(syncKey("flag", sym), f)
+	}
+	var decks []string
+	for _, d := range s.WatchDecks {
+		decks = append(decks, d.Name)
+		var groups []string
+		for _, g := range d.Groups {
+			groups = append(groups, g.Name)
+			each(g.Symbols, true, "sym", d.Name, g.Name)
+		}
+		each(groups, true, "group", d.Name)
+	}
+	each(decks, true, "deck")
+	for sym, ds := range s.Drawings {
+		var ids []string
+		for _, d := range ds {
+			ids = append(ids, idName(d.ID))
+			put(syncKey("draw", sym, idName(d.ID)), d)
+		}
+		order(syncKey("draw", sym), ids)
+	}
+	var alerts []string
+	for _, al := range withoutWebhooks(s.Alerts) {
+		al.LastBarT, al.Met = 0, false // where this machine's watching is at
+		alerts = append(alerts, idName(al.ID))
+		put(syncKey("alert", idName(al.ID)), al)
+	}
+	order("alert", alerts)
+	for sym, ns := range s.Notes {
+		var ids []string
+		for _, n := range ns {
+			ids = append(ids, idName(n.ID))
+			put(syncKey("note", sym, idName(n.ID)), n)
+		}
+		order(syncKey("note", sym), ids)
+	}
+	var names []string
+	for _, t := range s.Templates {
+		names = append(names, t.Name)
+		put(syncKey("template", t.Name), t)
+	}
+	order("template", names)
+	names = nil
+	for _, w := range s.Workspaces {
+		names = append(names, w.Name)
+		put(syncKey("workspace", w.Name), w)
+	}
+	order("workspace", names)
+
+	prefs, look, err := syncFields(s)
+	for _, f := range syncedPrefs {
+		if v, ok := prefs[f]; ok {
+			out[syncKey("pref", f)] = v
+		}
+	}
+	for f, v := range look {
+		if !slices.Contains(localLook, f) {
+			out[syncKey("look", f)] = v
+		}
+	}
+	return out, errors.Join(failed, err)
+}
+
+func idName(id int64) string { return strconv.FormatInt(id, 10) }
+
+// syncFields are s's fields as its file has them, and those of its style.
+func syncFields(s settings) (all, look map[string]json.RawMessage, err error) {
+	data, err := json.Marshal(s)
+	if err == nil {
+		err = json.Unmarshal(data, &all)
+	}
+	if err == nil {
+		err = json.Unmarshal(all["Chart"], &look)
+	}
+	return all, look, err
+}
+
+// withSynced is s holding what items has in place of its own, made to fit as
+// the settings file is when read.
+func withSynced(s settings, items map[string]syncItem) (settings, error) {
+	type named struct {
+		name string
+		syncItem
+	}
+	lists := map[string][]named{}
+	for key, it := range items {
+		if i := strings.LastIndexByte(key, '/'); i >= 0 && it.V != nil && !strings.HasPrefix(key, orderKey) {
+			if name, err := url.PathUnescape(key[i+1:]); err == nil {
+				lists[key[:i]] = append(lists[key[:i]], named{name, it})
+			}
+		}
+	}
+	for list, l := range lists {
+		var order []string
+		json.Unmarshal(items[orderKey+list].V, &order)
+		place := make(map[string]int, len(order))
+		for i, n := range order {
+			place[n] = i
+		}
+		at := func(n named) int { // those the order does not know go last, the oldest first
+			if i, ok := place[n.name]; ok {
+				return i
+			}
+			return len(order)
+		}
+		slices.SortFunc(l, func(x, y named) int {
+			if c := at(x) - at(y); c != 0 {
+				return c
+			}
+			if x.T != y.T {
+				return int(min(max(x.T-y.T, -1), 1))
+			}
+			return strings.Compare(x.name, y.name)
+		})
+	}
+	names := func(parts ...string) (out []string) {
+		for _, n := range lists[syncKey(parts...)] {
+			out = append(out, n.name)
+		}
+		return out
+	}
+
+	own := s
+	s.Watch, s.Flags, s.WatchDecks = names("watch"), nil, nil
+	for _, n := range lists["flag"] {
+		var f string
+		if json.Unmarshal(n.V, &f) == nil {
+			if s.Flags == nil {
+				s.Flags = map[string]string{}
+			}
+			s.Flags[n.name] = f
+		}
+	}
+	for _, name := range names("deck") {
+		d := watchDeck{Name: name}
+		if i := slices.IndexFunc(own.WatchDecks, func(o watchDeck) bool { return o.Name == name }); i >= 0 {
+			d.Folded = own.WatchDecks[i].Folded
+		}
+		for _, g := range names("group", name) {
+			d.Groups = append(d.Groups, watchGroup{Name: g, Symbols: names("sym", name, g)})
+		}
+		s.WatchDecks = append(s.WatchDecks, d)
+	}
+	s.Drawings, s.Notes = map[string][]drawing{}, map[string][]chartNote{}
+	s.Alerts, s.Templates, s.Workspaces = nil, nil, nil
+	for list, l := range lists {
+		kind, sym, _ := strings.Cut(list, "/")
+		sym, _ = url.PathUnescape(sym)
+		for _, n := range l {
+			switch kind {
+			case "draw":
+				s.Drawings[sym] = appendItem(s.Drawings[sym], n.V)
+			case "note":
+				s.Notes[sym] = appendItem(s.Notes[sym], n.V)
+			case "alert":
+				s.Alerts = appendItem(s.Alerts, n.V)
+			case "template":
+				s.Templates = appendItem(s.Templates, n.V)
+			case "workspace":
+				s.Workspaces = appendItem(s.Workspaces, n.V)
+			}
+		}
+	}
+	keepWebhooks(s.Alerts, own.Alerts)
+	for i := range s.Alerts {
+		al := &s.Alerts[i]
+		if j := slices.IndexFunc(own.Alerts, func(o priceAlert) bool { return o.ID == al.ID && o.Symbol == al.Symbol }); j >= 0 {
+			al.LastBarT, al.Met, al.WebhookErr = own.Alerts[j].LastBarT, own.Alerts[j].Met, own.Alerts[j].WebhookErr
+		}
+	}
+
+	all, look, err := syncFields(s)
+	if err != nil {
+		return own, err
+	}
+	set := func(m map[string]json.RawMessage, f, key string) {
+		if v := items[key].V; v != nil {
+			m[f] = v
+		} else {
+			delete(m, f) // the default
+		}
+	}
+	for _, f := range syncedPrefs {
+		set(all, f, syncKey("pref", f))
+	}
+	for _, f := range slices.Collect(maps.Keys(look)) {
+		if !slices.Contains(localLook, f) {
+			delete(look, f)
+		}
+	}
+	for _, n := range lists["look"] {
+		if !slices.Contains(localLook, n.name) {
+			look[n.name] = n.V
+		}
+	}
+	if all["Chart"], err = json.Marshal(look); err != nil {
+		return own, err
+	}
+	data, err := json.Marshal(all)
+	if err != nil {
+		return own, err
+	}
+	fixed, out := parseSettings(data), own
+	from, to := reflect.ValueOf(fixed), reflect.ValueOf(&out).Elem()
+	for _, f := range append([]string{"Watch", "Flags", "WatchDecks", "Drawings", "Alerts", "Notes", "Templates", "Workspaces", "Chart"}, syncedPrefs...) {
+		to.FieldByName(f).Set(from.FieldByName(f))
+	}
+	for sym, ds := range out.Drawings { // the toolbar of one selected points into its slice
+		if sameJSON(ds, own.Drawings[sym]) {
+			out.Drawings[sym] = own.Drawings[sym]
+		}
+	}
+	if !slices.ContainsFunc(out.WatchDecks, func(d watchDeck) bool { return d.Name == out.ActiveDeck }) {
+		out.ActiveDeck = ""
+	}
+	if !slices.ContainsFunc(out.Workspaces, func(w workspace) bool { return w.Name == out.Workspace }) {
+		out.Workspace = ""
+	}
+	return out, nil
+}
+
+func sameJSON(x, y any) bool {
+	a, _ := json.Marshal(x)
+	b, _ := json.Marshal(y)
+	return bytes.Equal(a, b)
+}
+
+// appendItem is list with the item v holds, or without one that does not read.
+func appendItem[T any](list []T, v json.RawMessage) []T {
+	var x T
+	if json.Unmarshal(v, &x) != nil {
+		return list
+	}
+	return append(list, x)
+}
+
+// syncNow are the items of the setup as it is, its scripts among them.
+func (a *application) syncNow() (map[string]json.RawMessage, error) {
+	items, err := syncItems(a.current())
+	if dir := a.indicatorsDir(); dir != "" {
+		files, _ := readScripts(dir, nil)
+		for p, f := range files {
+			items[syncKey("script", filepath.Base(p))], _ = json.Marshal(f.src)
+		}
+	}
+	return items, err
+}
+
+// scriptGone is whether the script file name was deleted, not one the
+// folder could not give just now.
+func (a *application) scriptGone(name string) bool {
+	dir := a.indicatorsDir()
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(dir, name))
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+func syncSum(v json.RawMessage) string {
+	sum := sha256.Sum256(v)
+	return hex.EncodeToString(sum[:8])
+}
+
+// changedSince are the items of the last sync with what changed here since,
+// now holding what the setup does.
+func (a *application) changedSince(last *syncState, now map[string]json.RawMessage) map[string]syncItem {
+	out := maps.Clone(last.Items)
+	at := time.Now().UnixMilli()
+	stamp := func(key string, v json.RawMessage) { // later than what it replaces, by any clock
+		out[key] = syncItem{v, max(at, out[key].T+1)}
+	}
+	for key, v := range now {
+		if last.Held[key] != syncSum(v) {
+			stamp(key, v)
+		}
+	}
+	for key := range last.Held {
+		if _, ok := now[key]; ok || out[key].V == nil {
+			continue
+		}
+		if name, ok := strings.CutPrefix(key, scriptPrefix); ok {
+			if name, err := url.PathUnescape(name); err != nil || !a.scriptGone(name) {
+				continue
+			}
+		}
+		stamp(key, nil)
+	}
+	return out
+}
+
+// joining are this machine's items as it joins a folder holding theirs, with
+// no sync before to tell what changed: both sides' are kept. Of one that
+// both have, theirs stays, unless this machine wrote the folder last (ours).
+// What is only the default here adds nothing. One they deleted goes here
+// too when that was after since, this machine's last sync.
+func joining(now map[string]json.RawMessage, theirs map[string]syncItem, since time.Time, ours bool) map[string]syncItem {
+	out := map[string]syncItem{}
+	defaults, _ := syncItems(defaultSettings())
+	at := time.Now().UnixMilli()
+	for key, v := range now {
+		it, known := theirs[key]
+		switch {
+		case known && it.V != nil && !ours, known && bytes.Equal(it.V, v):
+			continue
+		case known && it.V == nil && !since.IsZero() && it.T > since.UnixMilli():
+			continue
+		case !known && len(theirs) > 0 && bytes.Equal(defaults[key], v):
+			continue
+		}
+		out[key] = syncItem{v, max(at, it.T+1)}
+	}
+	return out
+}
+
+// mergeItems has the later of each item, whichever side has it.
+func mergeItems(x, y map[string]syncItem) map[string]syncItem {
+	out := maps.Clone(x)
+	for key, it := range y {
+		if was, ok := out[key]; !ok || it.T > was.T || it.T == was.T && bytes.Compare(it.V, was.V) > 0 {
+			out[key] = it
+		}
+	}
+	return out
+}
+
+func sameItems(x, y map[string]syncItem) bool {
+	return maps.EqualFunc(x, y, func(a, b syncItem) bool { return a.T == b.T && bytes.Equal(a.V, b.V) })
+}
+
+// parseSync reads the folder's file. legacy is one from before items: its
+// setup as items of when it was saved.
+func parseSync(data []byte) (doc syncDoc, legacy bool, err error) {
+	var head struct{ Version int }
+	json.Unmarshal(data, &head)
+	if head.Version == bundleVersion {
+		b, s, err := parseBundle(data)
+		if err != nil {
+			return doc, true, err
+		}
+		items, err := syncItems(s)
+		for name, src := range b.Scripts {
+			items[syncKey("script", name)], _ = json.Marshal(src)
+		}
+		doc.Saved, doc.Items = b.Saved, map[string]syncItem{}
+		for key, v := range items {
+			doc.Items[key] = syncItem{v, b.Saved.UnixMilli()}
+		}
+		return doc, true, err
+	}
+	if err := json.Unmarshal(data, &doc); err != nil || doc.App != bundleApp {
+		return doc, false, errors.New(lang.T("这不是 OpenBar 的配置文件"))
+	}
+	if doc.Version != syncVersion {
+		return doc, false, errors.New(lang.T("这个配置文件来自更新版本的 OpenBar，请先升级"))
+	}
+	for key := range doc.Items {
+		if name, ok := strings.CutPrefix(key, scriptPrefix); ok {
+			if name, err := url.PathUnescape(name); err != nil || !scriptFileName(name) {
+				return doc, false, errors.New(lang.F("配置文件里的脚本名不对：%s", name))
+			}
+		}
+	}
+	return doc, false, nil
+}
+
+func (a *application) syncStatePath() string {
+	if a.file == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(a.file), syncStateFile)
+}
+
+// lastSync is the state of the last sync, nil when there is none or it is
+// not that of these settings.
+func (a *application) lastSync() *syncState {
+	if a.syncer.state == nil {
+		if data, err := os.ReadFile(a.syncStatePath()); err == nil {
+			var st syncState
+			if json.Unmarshal(data, &st) == nil && st.Version == syncVersion {
+				a.syncer.state = &st
+			}
+		}
+	}
+	if st := a.syncer.state; st != nil && !a.set.SyncAt.IsZero() && st.Saved.Equal(a.set.SyncAt) {
+		return st
+	}
+	return nil
+}
+
+// syncBusy is whether the user is in the middle of something a change from
+// another machine would pull from under them.
+func (a *application) syncBusy() bool {
+	return a.modalOpen() || a.typing() || a.drag != dragNone || a.creating != nil
+}
+
+// chooseSyncDir syncs the setup through dir. What a folder already holds,
+// from another machine, is merged with what is here, which is kept in a
+// backup first.
+func (a *application) chooseSyncDir(dir string) {
+	a.syncer.err = ""
+	if err := usableDir(dir); err != nil {
+		a.syncer.err = err.Error()
+		return
+	}
+	path := filepath.Join(dir, syncFile)
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		a.syncer.err = lang.F("同步文件夹读不出来：%s", err)
+		return
+	}
+	var mod time.Time
+	if data != nil {
+		if _, _, err := parseSync(data); err != nil {
+			a.syncer.err = lang.F("文件夹里的 %s 读不出来：%s", syncFile, err)
+			return
+		}
+		if info, err := os.Stat(path); err == nil {
+			mod = info.ModTime()
+		}
+	}
+	a.set.SyncDir, a.set.SyncAt = dir, time.Time{}
+	a.updateSyncWatch()
+	if data == nil {
+		a.takeSynced(dir, mod, nil)
+		return
+	}
+	backup := a.backup()
+	if a.dialog {
+		a.closeSettings(false)
+	}
+	a.takeSynced(dir, mod, data)
+	if a.syncer.err != "" {
+		a.notify(a.syncer.err, "")
+	} else if backup != "" {
+		a.notify(lang.F("已和文件夹里的配置合并，原来的备份在 %s", backup), "")
+	} else {
+		a.notify(lang.T("已和文件夹里的配置合并"), "")
+	}
+}
+
+func (a *application) stopSync() {
+	a.set.SyncDir, a.set.SyncAt = "", time.Time{}
+	a.updateSyncWatch()
+	a.syncer.err, a.syncer.state, a.syncer.mod = "", nil, time.Time{}
+	if path := a.syncStatePath(); path != "" {
+		os.Remove(path)
+	}
+	a.save()
+}
+
+// pushSoon syncs the setup syncDelay after it changed.
+func (a *application) pushSoon() {
+	if a.set.SyncDir == "" || a.syncer.pending {
+		return
+	}
+	a.syncer.pending = true
+	a.spawn(func() {
+		time.Sleep(syncDelay)
+		a.post(func() {
+			a.syncer.pending = false
+			a.pullSync()
+		})
+	})
+}
+
+// watchSync looks at the sync folder every syncEvery while OpenBar runs.
+func (a *application) watchSync() {
+	a.syncer.watching = true
+	a.updateSyncWatch()
+}
+
+func (a *application) updateSyncWatch() {
+	s := &a.syncer
+	if !s.watching {
+		return
+	}
+	dir := a.set.SyncDir
+	if s.folder != nil && s.folder.dir != dir {
+		close(s.folder.stop)
+		s.folder = nil
+		s.mod = time.Time{}
+	}
+	if dir == "" {
+		return
+	}
+	mod := s.mod
+	if s.folder != nil {
+		s.folder.mod.Store(&mod)
+		return
+	}
+	folder := &syncFolder{dir: dir, stop: make(chan struct{})}
+	folder.mod.Store(&mod)
+	s.folder = folder
+	go func() {
+		t := time.NewTicker(syncEvery)
+		defer t.Stop()
+		path := filepath.Join(dir, syncFile)
+		for {
+			select {
+			case <-folder.stop:
+				return
+			case <-t.C:
+				if info, err := os.Stat(path); err == nil && info.ModTime().Equal(*folder.mod.Load()) {
+					continue
+				}
+				a.post(func() {
+					if s.folder == folder {
+						a.pullSync()
+					}
+				})
+			}
+		}
+	}()
+}
+
+// pullSync reads the sync folder's file, away from the window, and merges it
+// with the setup. One gone from the folder is written again.
+func (a *application) pullSync() {
+	dir := a.set.SyncDir
+	if dir == "" || a.syncer.reading {
+		return
+	}
+	a.syncer.reading = true
+	a.spawn(func() {
+		path := filepath.Join(dir, syncFile)
+		var data []byte
+		var mod time.Time
+		info, err := os.Stat(path)
+		if err == nil {
+			mod = info.ModTime()
+			data, err = os.ReadFile(path)
+		}
+		a.post(func() {
+			a.syncer.reading = false
+			switch {
+			case dir != a.set.SyncDir:
+			case err != nil && !errors.Is(err, fs.ErrNotExist):
+				a.syncer.err = lang.F("同步文件夹读不出来：%s", err)
+			default:
+				a.takeSynced(dir, mod, data)
+			}
+		})
+	})
+}
+
+// takeSynced merges data, the file dir holds as of mod, nil for none, with
+// the setup, and writes the folder what it lacks. A change from another
+// machine waits while the user is busy: mod stays unseen, and the next look
+// comes back to it.
+func (a *application) takeSynced(dir string, mod time.Time, data []byte) {
+	defer a.updateSyncWatch()
+	var theirs syncDoc
+	var legacy bool
+	if data != nil {
+		var err error
+		if theirs, legacy, err = parseSync(data); err != nil {
+			a.syncer.err, a.syncer.mod = lang.F("文件夹里的 %s 读不出来：%s", syncFile, err), mod
+			return
+		}
+	}
+	last := a.lastSync()
+	if last == nil && len(theirs.Items) > 0 {
+		if a.syncBusy() {
+			return
+		}
+		if a.set.SyncAt.IsZero() {
+			a.renumber(theirs.Items)
+		}
+	}
+	now, err := a.syncNow()
+	if err != nil {
+		a.syncer.err = err.Error()
+		return
+	}
+	var mine, merged map[string]syncItem
+	var take bool
+	if last == nil {
+		mine = joining(now, theirs.Items, a.set.SyncAt, legacy && theirs.Saved.Equal(a.set.SyncAt))
+		merged = mergeItems(mine, theirs.Items)
+		take = len(theirs.Items) > 0
+	} else {
+		mine = a.changedSince(last, now)
+		if legacy { // from a machine yet to be updated: only what it adds
+			maps.DeleteFunc(theirs.Items, func(key string, _ syncItem) bool { _, ok := mine[key]; return ok })
+		}
+		merged = mergeItems(mine, theirs.Items)
+		for key, it := range merged {
+			take = take || !bytes.Equal(it.V, mine[key].V)
+		}
+	}
+	if take {
+		if a.syncBusy() {
+			return
+		}
+		if err := a.applySynced(merged); err != nil {
+			a.syncer.err = err.Error()
+			return
+		}
+		if now, err = a.syncNow(); err != nil {
+			a.syncer.err = err.Error()
+			return
+		}
+	}
+
+	doc := syncDoc{App: bundleApp, Version: syncVersion, Saved: theirs.Saved, Items: merged}
+	a.syncer.err, a.syncer.mod = "", mod
+	if data == nil || legacy || !sameItems(merged, theirs.Items) {
+		doc.Saved = time.Now().UTC()
+		out, err := json.Marshal(doc)
+		if err == nil {
+			err = writeAtomic(filepath.Join(dir, syncFile), out, 0o644)
+		}
+		if err != nil { // looked at again, and tried, in syncEvery
+			a.syncer.err, a.syncer.mod = lang.F("同步文件夹写不进去：%s", err), time.Time{}
+			doc.Saved = a.set.SyncAt
+		}
+	}
+	st := &syncState{doc, make(map[string]string, len(now))}
+	for key, v := range now {
+		st.Held[key] = syncSum(v)
+	}
+	if last != nil && doc.Saved.Equal(last.Saved) && sameItems(merged, last.Items) && maps.Equal(st.Held, last.Held) {
+		return
+	}
+	a.syncer.state = st
+	if path := a.syncStatePath(); path != "" {
+		if out, err := json.Marshal(st); err == nil { // lost, the next start joins the folder anew
+			writeAtomic(path, out, 0o600)
+		}
+	}
+	a.set.SyncAt = doc.Saved
+	if take {
+		a.save()
+	} else {
+		saveSettings(a.file, a.current()) // not save, which would sync again
+		a.publishUI()
+	}
+}
+
+// renumber gives this machine's drawings, alerts and notes new IDs where
+// theirs has another under the same: until version 2 each machine counted
+// its own from 1.
+func (a *application) renumber(theirs map[string]syncItem) {
+	taken := func(id int64, v any, parts ...string) bool {
+		it, ok := theirs[syncKey(append(parts, idName(id))...)]
+		if id >= 1<<32 { // nextID's: the same thing on both
+			return false
+		}
+		data, _ := json.Marshal(v)
+		return ok && !bytes.Equal(it.V, data)
+	}
+	moved := map[int64]int64{}
+	drawings := map[string][]drawing{}
+	for sym, ds := range a.set.Drawings {
+		ds = cloneDrawings(ds)
+		for i := range ds {
+			if d := &ds[i]; taken(d.ID, *d, "draw", sym) {
+				moved[d.ID] = a.newID()
+				d.ID = moved[d.ID]
+			}
+		}
+		drawings[sym] = ds
+	}
+	a.set.Drawings = drawings
+	if len(moved) > 0 {
+		for _, c := range a.allCells() {
+			a.on(c, a.forgetDrawings)
+		}
+	}
+	a.set.Alerts = slices.Clone(a.set.Alerts)
+	for i := range a.set.Alerts {
+		al := &a.set.Alerts[i]
+		if id, ok := moved[al.Drawing]; ok {
+			al.Drawing = id
+		}
+		shared := withoutWebhooks([]priceAlert{*al})[0]
+		shared.LastBarT, shared.Met = 0, false
+		if taken(al.ID, shared, "alert") {
+			a.alertID = nextID(a.alertID)
+			al.ID = a.alertID
+		}
+	}
+	notes := map[string][]chartNote{}
+	for sym, ns := range a.set.Notes {
+		ns = slices.Clone(ns)
+		for i := range ns {
+			if taken(ns[i].ID, ns[i], "note", sym) {
+				a.noteID = nextID(a.noteID)
+				ns[i].ID = a.noteID
+			}
+		}
+		notes[sym] = ns
+	}
+	a.set.Notes = notes
+}
+
+// forgetDrawings drops the chart's undo steps and its selection, its
+// market's drawings having come from elsewhere: a step back would undo what
+// the other machine did, and the selected one's toolbar edits the old list.
+func (a *application) forgetDrawings() {
+	a.undo, a.redo, a.lastEdit, a.sel = nil, nil, "", 0
+}
+
+// applySynced makes the setup hold items, the charts staying as they are.
+func (a *application) applySynced(items map[string]syncItem) error {
+	next, err := withSynced(a.set, items)
+	if err != nil {
+		return err
+	}
+	if err := a.applyScripts(items); err != nil {
+		return err
+	}
+	before, was := a.quotedSymbols(), a.set
+	a.set = next
+	if a.set.Chart.Theme != was.Chart.Theme {
+		applyTheme(a.set.Chart.Theme)
+	}
+	for _, c := range a.allCells() {
+		if !sameJSON(was.Drawings[c.symbol], a.set.Drawings[c.symbol]) {
+			a.on(c, a.forgetDrawings)
+		}
+	}
+	a.nextID = max(a.nextID, maxDrawingID(a.set.Drawings, a.set.Alerts))
+	a.alertID, a.noteID = max(a.alertID, maxAlertID(a.set.Alerts)), max(a.noteID, maxNoteID(a.set.Notes))
+	if a.stopWatch != nil && !slices.Equal(before, a.quotedSymbols()) {
+		a.watchQuotes()
+	}
+	return nil
+}
+
+// applyScripts makes the scripts' folder hold items' scripts. One deleted
+// elsewhere goes to the folder's backup folder.
+func (a *application) applyScripts(items map[string]syncItem) error {
+	dir := a.indicatorsDir()
+	if dir == "" {
+		return nil
+	}
+	here, _ := readScripts(dir, nil)
+	changed := false
+	for key, it := range items {
+		name, ok := strings.CutPrefix(key, scriptPrefix)
+		if !ok {
+			continue
+		}
+		name, err := url.PathUnescape(name)
+		if err != nil {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		f, have := here[path]
+		if it.V == nil {
+			if !have {
+				continue
+			}
+			kept := strings.TrimSuffix(name, filepath.Ext(name)) + " " + time.Now().Format("20060102-150405.000000") + ".pine"
+			if err := keepBackup(filepath.Join(dir, backupDir, kept), []byte(f.src)); err != nil {
+				return err
+			}
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+			changed = true
+			continue
+		}
+		var src string
+		if json.Unmarshal(it.V, &src) != nil || have && src == f.src {
+			continue
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		if err := writeAtomic(path, []byte(src), 0o644); err != nil {
+			return err
+		}
+		changed = true
+	}
+	if changed {
+		files, _ := readScripts(dir, nil)
+		a.takeScripts(files, true)
+	}
+	return nil
+}
+
+// idEpoch is what the IDs' milliseconds count from.
+var idEpoch = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+
+// nextID is an ID after last, for a drawing, an alert or a note: the time
+// and 12 random bits, so that two machines that sync do not give two things
+// the same. It stays under 2^53, which JavaScript reads exactly.
+func nextID(last int64) int64 {
+	id := max(time.Now().UnixMilli()-idEpoch, 0)<<12 | rand.Int64N(1<<12)
+	if id <= last && last < math.MaxInt64>>11 { // a clock behind, or the same millisecond
+		id = last + 1 + rand.Int64N(1<<12)
+	}
+	return id
+}

@@ -779,10 +779,9 @@ func (a *application) apiPage(t *ui.Theme, k palette) {
 func (a *application) syncPage(t *ui.Theme, k palette) {
 	type folderStatus struct {
 		dir, message string
-		offer        *syncOffer
 		at           time.Time
 	}
-	status := modelValue(a, func() folderStatus { return folderStatus{a.set.SyncDir, a.syncer.err, a.syncer.offer, a.set.SyncAt} })
+	status := modelValue(a, func() folderStatus { return folderStatus{a.set.SyncDir, a.syncer.err, a.set.SyncAt} })
 	ui.DynamicOn(status.Get, func(folderStatus) { a.syncFolderControls(t, k) })
 }
 
@@ -801,7 +800,7 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 	})
 
 	section(t, "同步文件夹")
-	sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹：一台改了设置，别的电脑几秒后跟着变。不用账号，也不经过服务器。")
+	sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。自选、画线、警报、笔记、指标模板、脚本和外观会逐条合并，两台电脑各改各的都会保留，同一条都改了就留较新的。图表版面和账号留在各自的电脑上。不用账号，也不经过服务器。")
 	row("文件夹", func() {
 		dir := a.set.SyncDir
 		if dir == "" {
@@ -825,23 +824,6 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 			})
 		}
 	})
-	if o := a.syncer.offer; o != nil {
-		ui.Column().Style(s.Width(s.Fill), s.Margin(6, 0, 0, 0), s.Padding(10, 12), s.Gap(8), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line)).Children(func() {
-			ui.Text(lang.F("这个文件夹里已经有一份 %s 存的配置。用哪一份？", o.b.Saved.Local().Format("2006-01-02 15:04"))).Style(s.FontSize(12.5))
-			ui.Row().Style(s.Gap(8)).Children(func() {
-				ui.PrimaryButton(lang.T("用文件夹里的")).OnClick(func() {
-					a.settleOffer(true)
-				})
-				ui.Button(lang.T("用这台电脑的")).OnClick(func() {
-					a.settleOffer(false)
-				})
-				ui.Button(lang.T("取消")).Label(lang.T("不同步这个文件夹")).OnClick(func() {
-					a.syncer.offer = nil
-					a.publishUI()
-				})
-			})
-		})
-	}
 	if a.set.SyncDir != "" && !a.set.SyncAt.IsZero() {
 		row("上次同步", func() {
 			ui.Text(a.set.SyncAt.Local().Format("2006-01-02 15:04:05")).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(t.TextMuted))

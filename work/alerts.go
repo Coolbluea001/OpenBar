@@ -442,7 +442,7 @@ func (a *application) dropIndicatorAlert(id int64) {
 
 // addAlert keeps al, watching, and says so.
 func (a *application) addAlert(al priceAlert) {
-	a.alertID++
+	a.alertID = nextID(a.alertID)
 	al.ID, al.Active, al.TriggeredAt = a.alertID, true, 0
 	if al.onIndicators() && al.Drawing == 0 && al.Symbol == a.symbol && (al.Interval == "" || al.Interval == a.interval) && len(a.bars) > 0 {
 		a.seedOneIndicatorAlert(&al, a.bars)

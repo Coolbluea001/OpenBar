@@ -26,7 +26,7 @@ func TestWatchSyncPostsOnlyForChangedFolder(t *testing.T) {
 		}
 		a.chooseSyncDir(dir)
 		defer a.stopSync()
-		path := filepath.Join(dir, bundleFile)
+		path := filepath.Join(dir, syncFile)
 		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)
@@ -89,7 +89,7 @@ func TestBundleLeavesAlertWebhooks(t *testing.T) {
 		{ID: 2, Symbol: "ETHUSDT", Price: 2, Cond: "up", Webhook: hook + "2"},
 		{ID: 3, Symbol: "BNBUSDT", Price: 3, Cond: "up", Webhook: hook + "3", NoToast: true, NoDesktop: true},
 	}
-	data, _, err := a.bundle(time.Now())
+	data, err := a.bundle(time.Now())
 	if err != nil || strings.Contains(string(data), "SECRET") {
 		t.Fatalf("the bundle carries a webhook: %v\n%s", err, data)
 	}
