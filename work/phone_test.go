@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"candle/lang"
 	"candle/trading"
 )
 
@@ -357,6 +358,31 @@ func TestPhoneAlertFormFitsAndCreates(t *testing.T) {
 		t.Fatalf("alerts %v", a.set.Alerts)
 	}
 	onScreen(t, tt, 393, "编辑这个警报", "暂停这个警报", "删除警报")
+}
+
+// An alert over a whole list fits too, and a tap on it shows the list, which
+// a phone keeps behind its tab.
+func TestPhoneListAlertFitsAndShowsItsList(t *testing.T) {
+	a, tt := phoneApp(393, 1400)
+	a.openAlerts(0)
+	tt.Frame()
+	tt.Frame()
+	onScreen(t, tt, 393, "警报范围")
+	a.pickAlertScope(listByMarket)
+	a.af.price = "5"
+	tt.Frame()
+	tt.Frame()
+	onScreen(t, tt, 393, "警报范围", "监控对象", "创建警报")
+	shot(t, tt, "phone-list-alert")
+	click(t, tt, "创建警报")
+	tt.Frame()
+	if len(a.set.Alerts) != 1 || a.set.Alerts[0].List != listByMarket {
+		t.Fatalf("alerts %+v, the form says %q", a.set.Alerts, a.af.err)
+	}
+	click(t, tt, lang.F("在图表上显示%s", alertListName(listByMarket)))
+	if a.alertsOpen || !a.phoneWatch {
+		t.Errorf("dialog open %v, watchlist up %v", a.alertsOpen, a.phoneWatch)
+	}
 }
 
 // A phone has no pointer for the desktop's ⊕: it shows by the crosshair a

@@ -197,10 +197,14 @@ func (v view) index(x, w float32, n int) float32 {
 	return v.right(n) - (w-v.spacing/2-x)/v.spacing
 }
 
+// edge is the last place for a bar in sight, past the newest bar where there
+// is room to its right.
+func (v view) edge(w float32, n int) int { return int(math.Ceil(float64(v.index(w, w, n)))) }
+
 // span is the first and last bar in sight, inclusive; to < from when none is.
 func (v view) span(w float32, n int) (from, to int) {
 	from = max(int(math.Floor(float64(v.index(0, w, n)))), 0)
-	to = min(int(math.Ceil(float64(v.index(w, w, n)))), n-1)
+	to = min(v.edge(w, n), n-1)
 	return from, to
 }
 
@@ -438,9 +442,9 @@ func formatPrice(p float64, d int) string { return strconv.FormatFloat(p, 'f', d
 
 func formatSigned(v float64, d int) string {
 	if v < 0 {
-		return "-" + formatPrice(-v, d)
+		return lang.Signed("-" + formatPrice(-v, d))
 	}
-	return "+" + formatPrice(v, d)
+	return lang.Signed("+" + formatPrice(v, d))
 }
 
 // formatVolume is a volume in a few characters: 1.25M, 340. A delta's

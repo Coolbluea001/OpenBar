@@ -150,9 +150,26 @@ func computeRealStats(cfg trading.Config, orders []trading.Order, balance, unrea
 			} else if ps == "short" {
 				long = false
 			}
-			if long {
+			// A one-way account has no leg: its open lots are the net ones. The
+			// order never opens the other way, so anything beyond them is ignored.
+			net := 0.0
+			if ps != "long" && ps != "short" {
+				net = math.Min(qty, math.Max(0, b.netPos))
+				if !long {
+					net = math.Min(qty, math.Max(0, -b.netPos))
+				}
+			}
+			switch {
+			case net > 0:
+				closeLots(&b.nets, o, net, price, long)
+				if long {
+					b.netPos -= net
+				} else {
+					b.netPos += net
+				}
+			case long:
 				closeLots(&b.longs, o, qty, price, true)
-			} else {
+			default:
 				closeLots(&b.shorts, o, qty, price, false)
 			}
 		case ps == "long" || ps == "short":

@@ -1498,7 +1498,7 @@ func (a *application) autoDialog(t *ui.Theme, k palette) {
 								Placeholder(lang.T("点击「生成预览」按当前策略生成模拟消息，也可直接修改后发送")).Key("auto-sim-message").
 								Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(78), mygostyle.FontSize(12), mygostyle.Background(k.field)).Label(lang.T("预览内容"))
 						})
-						ui.Text(modelValue(a, func() string { return at.SimStatus })).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 0, 0, 82))
+						ui.Text(modelValue(a, func() string { return at.SimStatus })).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(mygostyle.Pad(0, 0, 0, 82).Logical()))
 					})
 				})
 			})

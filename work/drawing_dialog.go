@@ -160,7 +160,7 @@ func (a *application) drawingDialog(t *ui.Theme, k palette) {
 				reset.Get()
 				tab := tabs[drawTabValue.Get()]
 				ui.ScrollView().Key("drawing-tab-"+tab).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0), mygostyle.MaxHeight(func() float32 { return max(0, height()-headerH-tabsH-footerH-2) })).Children(func() {
-					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4, 28, 20, 24)).Children(func() {
+					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(mygostyle.Pad(4, 28, 20, 24).Logical())).Children(func() {
 						switch tab {
 						case "样式":
 							a.drawStylePage(t, k, d)
@@ -252,8 +252,13 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 		row("边框", func() {
 			a.well(key("颜色"), func() (mygostyle.Color, hexColor) { return drawColor(d, k), d.Color }, func(h hexColor) { d.Color = h }).Label(lang.T("边框颜色")).Tooltip(lang.T("颜色"))
 		})
-	case d.Kind == "range":
+	case isRange(d.Kind):
+		price, date := rangeAxes(d.Kind)
 		row("颜色", func() {
+			if !price {
+				a.well(key("颜色"), func() (mygostyle.Color, hexColor) { return drawColor(d, k), d.Color }, func(h hexColor) { d.Color = h }).Label(lang.T("画线颜色")).Tooltip(lang.T("颜色"))
+				return
+			}
 			a.well(key("上涨"), func() (mygostyle.Color, hexColor) { return d.Color.or(mygostyle.Hex(barUp)), d.Color }, func(h hexColor) { d.Color = h }).Label(lang.T("上涨颜色")).Tooltip(lang.T("向上"))
 			a.well(key("下跌"), func() (mygostyle.Color, hexColor) { return d.Color2.or(mygostyle.Hex(barDown)), d.Color2 }, func(h hexColor) { d.Color2 = h }).Label(lang.T("下跌颜色")).Tooltip(lang.T("向下"))
 		})
@@ -261,7 +266,14 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 			widthButtons(t, k, key("线宽"), d.Width, func(w float64) { d.Width = w; a.previewDrawing() })
 		})
 		a.triCheck(key("背景"), "背景", &d.Back, true)
-		a.triCheck(key("读数"), "显示读数（涨跌、K线数、时长）", &d.Stats, true)
+		readout := "显示读数（涨跌、K线数、时长）"
+		switch {
+		case !price:
+			readout = "显示读数（K线数、时长、成交量）"
+		case date:
+			readout = "显示读数（涨跌、K线数、时长、成交量）"
+		}
+		a.triCheck(key("读数"), readout, &d.Stats, true)
 		row("读数字号", func() {
 			size := 12
 			if d.Size > 0 {
@@ -277,7 +289,7 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 		})
 		row("账户金额", func() {
 			accountValue := ui.NewSignal(d.Account)
-			ui.NumberInput(accountValue, 1, 1e12, 100).OnChange(func() { d.Account = accountValue.Peek() }).OnChange(a.previewDrawing).Key(key("账户")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("账户金额"))
+			ui.NumberInput(accountValue, 1, 1e12, 100, preciseInput).OnChange(func() { d.Account = accountValue.Peek() }).OnChange(a.previewDrawing).Key(key("账户")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("账户金额"))
 		})
 		row("风险", func() {
 			step, hi := 0.5, 100.0
@@ -286,7 +298,7 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 			}
 
 			riskValue := ui.NewSignal(d.Risk)
-			ui.NumberInput(riskValue, 0.01, hi, step).OnChange(func() { d.Risk = riskValue.Peek() }).OnChange(a.previewDrawing).Key(key("风险")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("风险"))
+			ui.NumberInput(riskValue, 0.01, hi, step, preciseInput).OnChange(func() { d.Risk = riskValue.Peek() }).OnChange(a.previewDrawing).Key(key("风险")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("风险"))
 			mode := map[bool]string{false: "pct", true: "amt"}[d.RiskAmt]
 			a.dropdown("风险单位", riskModes, mode, func(v string) {
 				if amt := v == "amt"; amt != d.RiskAmt {
@@ -425,7 +437,7 @@ func (a *application) fibSettings(t *ui.Theme, k palette, d *drawing, key func(s
 						ui.Checkbox(onValue, "").OnChange(func() { lv.Off = !onValue.Peek() }).OnChange(a.previewDrawing).Key(key(lvKey + " 显示")).Label(lang.F("%s 显示", name)).Style(mygostyle.NoShrink(true))
 
 						vValue := ui.NewSignal(lv.V)
-						ui.NumberInput(vValue, -100, 100, 0.001).OnChange(func() { lv.V = vValue.Peek() }).OnChange(a.previewDrawing).Key(key(lvKey+" 数值")).Style(mygostyle.Grow(1), mygostyle.MinWidth(96)).Label(lang.F("%s 数值", name))
+						ui.NumberInput(vValue, -100, 100, 0.001, preciseInput).OnChange(func() { lv.V = vValue.Peek() }).OnChange(a.previewDrawing).Key(key(lvKey+" 数值")).Style(mygostyle.Grow(1), mygostyle.MinWidth(96)).Label(lang.F("%s 数值", name))
 						if !d.OneColor {
 							a.well(key(lvKey+" 颜色"), func() (mygostyle.Color, hexColor) { h := d.Levels[i].C; return h.or(drawColor(d, k)), h }, func(h hexColor) {
 								if dd := a.drawingByID(id); dd != nil && i < len(dd.Levels) {

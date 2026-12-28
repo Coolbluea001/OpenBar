@@ -2,6 +2,9 @@ package main
 
 import (
 	"math"
+	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 
 	"candle/trading"
@@ -56,6 +59,66 @@ func TestComputeRealStatsNetFIFOAndDrawdown(t *testing.T) {
 	// Initial 100 -> peak 120 -> trough 100: a 16.67% drawdown.
 	if math.Abs(st.MaxDrawdown-100.0/6.0) > 0.01 {
 		t.Fatalf("max drawdown = %v, want ~16.67", st.MaxDrawdown)
+	}
+}
+
+func TestComputeRealStatsOneWayReduceOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rows string // side, quantity, price; "r" marks a reduce-only order
+		want []float64
+	}{
+		{"round trips both ways", "buy 1 3000, sell 1 3100 r, sell 1 3200, buy 1 3150 r", []float64{100, 50}},
+		{"closed in parts", "buy 2 100, sell 0.5 110 r, sell 1.5 120 r, sell 1 130, buy 1 125 r", []float64{5, 30, 5}},
+		{"short closed in parts", "sell 2 100, buy 0.5 90 r, buy 1.5 80 r, buy 1 70, sell 1 75 r", []float64{5, 30, 5}},
+		{"larger than the long", "buy 1 100, sell 3 110 r, buy 1 120, sell 1 125 r", []float64{10, 5}},
+		{"larger than the short", "sell 1 100, buy 3 90 r, sell 1 80, buy 1 75 r", []float64{10, 5}},
+		{"opened before the history", "sell 1 110 r, buy 1 100, sell 1 105 r", []float64{5}},
+		{"plain and reduce-only closes", "buy 2 100, sell 1 110, sell 1 120 r, buy 1 100, sell 1 90", []float64{10, 20, -10}},
+	} {
+		for _, side := range []string{"net", ""} { // Bybit leaves the side out
+			var orders []trading.Order
+			for i, row := range strings.Split(tc.rows, ", ") {
+				f := strings.Fields(row)
+				orders = append(orders, trading.Order{
+					ID: strconv.Itoa(i), Symbol: "ETHUSDT", Side: f[0], PositionSide: side, Filled: f[1], AvgPrice: f[2],
+					Status: "filled", Time: strconv.Itoa(1700000000 + i), ReduceOnly: len(f) == 4,
+				})
+			}
+			st := computeRealStats(trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}, orders, 1000, 0)
+			var got []float64
+			for _, tr := range st.Closed {
+				got = append(got, math.Round(tr.PnL*1e6)/1e6)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("%s, position side %q: closed trades = %v, want %v", tc.name, side, got, tc.want)
+			}
+		}
+	}
+}
+
+// A close without a position side still belongs to the leg when the account has no net position.
+func TestComputeRealStatsReduceOnlyWithoutSideClosesLeg(t *testing.T) {
+	orders := []trading.Order{
+		{ID: "1", Symbol: "ETHUSDT", Side: "buy", PositionSide: "long", Filled: "1", AvgPrice: "100", Status: "filled", Time: "1700000000"},
+		{ID: "2", Symbol: "ETHUSDT", Side: "sell", Filled: "1", AvgPrice: "110", Status: "filled", Time: "1700000001", ReduceOnly: true},
+	}
+	st := computeRealStats(trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}, orders, 1000, 0)
+	if st.TotalTrades != 1 || math.Abs(st.RealizedPnL-10) > 1e-9 {
+		t.Fatalf("trades=%d realized PnL=%v, want 1 trade of 10", st.TotalTrades, st.RealizedPnL)
+	}
+}
+
+// A close that names its leg leaves the net lots alone: here a fill from before the switch to hedge mode.
+func TestComputeRealStatsReduceOnlyLegIgnoresNetLots(t *testing.T) {
+	orders := []trading.Order{
+		{ID: "1", Symbol: "ETHUSDT", Side: "buy", PositionSide: "net", Filled: "1", AvgPrice: "50", Status: "filled", Time: "1700000000"},
+		{ID: "2", Symbol: "ETHUSDT", Side: "buy", PositionSide: "long", Filled: "1", AvgPrice: "100", Status: "filled", Time: "1700000001"},
+		{ID: "3", Symbol: "ETHUSDT", Side: "sell", PositionSide: "long", Filled: "1", AvgPrice: "110", Status: "filled", Time: "1700000002", ReduceOnly: true},
+	}
+	st := computeRealStats(trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}, orders, 1000, 0)
+	if st.TotalTrades != 1 || math.Abs(st.RealizedPnL-10) > 1e-9 {
+		t.Fatalf("trades=%d realized PnL=%v, want 1 trade of 10", st.TotalTrades, st.RealizedPnL)
 	}
 }
 

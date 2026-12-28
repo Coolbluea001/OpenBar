@@ -173,7 +173,7 @@ func (a *application) closeSettings(keep bool) {
 }
 
 // language is the language OpenBar shows, as the user chose it: "" follows
-// the system's, else "zh-Hans", "en" or "es". The app's is MyGo's, which keeps
+// the system's, else "zh-Hans", "en", "es" or "ar". The app's is MyGo's, which keeps
 // the choice for the next launches; ownLanguage stands in for it in tests.
 type language struct {
 	chosen func() string
@@ -189,7 +189,7 @@ func ownLanguage() language {
 }
 
 // languages are those OpenBar speaks, each named in itself.
-var languages = []option{{"", "跟随系统"}, {"zh-Hans", "简体中文"}, {"en", "English"}, {"es", "Español (beta)"}}
+var languages = []option{{"", "跟随系统"}, {"zh-Hans", "简体中文"}, {"en", "English"}, {"es", "Español (beta)"}, {"ar", "العربية (beta)"}}
 
 // gearButton opens the settings.
 func (a *application) gearButton(t *ui.Theme, k palette) {
@@ -241,7 +241,7 @@ func (a *application) settingsDialog(t *ui.Theme, k palette) {
 						})
 					})
 				} else {
-					ui.Column().Style(s.Width(168), s.NoShrink(true), s.Height(s.Fill), s.Padding(4, 10, 0, 12), s.Gap(2)).Children(func() {
+					ui.Column().Style(s.Width(168), s.NoShrink(true), s.Height(s.Fill), s.Padding(s.Pad(4, 10, 0, 12).Logical()), s.Gap(2)).Children(func() {
 						ui.DynamicOn(page.Get, func(int) {
 							for i, pg := range settingsPages {
 								a.pageButton(t, k, i, pg.label, pg.icon)
@@ -253,7 +253,7 @@ func (a *application) settingsDialog(t *ui.Theme, k palette) {
 					i := state[0]
 					pg := settingsPages[i]
 					view := ui.ScrollView().Key("settings-"+pg.label).Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0))
-					pad := s.Padding(0, 28, 24, 16)
+					pad := s.Padding(s.Pad(0, 28, 24, 16).Logical())
 					if a.phone {
 						view.Style(s.Width(s.Fill), s.MinHeight(0))
 						pad = s.Padding(0, 14, 24, 14)
@@ -322,17 +322,18 @@ func sectionNote(t *ui.Theme, title string) {
 // checkW is how far a dependent check box sits under the one that controls it.
 const checkW = 24
 
-// row is a setting: its name, and the controls beside it.
+// row is a setting: its name, and the controls beside it, which wrap where
+// they are too long for the dialog.
 func row(name string, controls func()) {
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Text(lang.T(name)).Style(s.FontSize(13), s.Width(150), s.NoShrink(true))
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(narrow()), s.Gap(8), s.Align(s.Center)).Children(controls)
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(controls)
 	})
 }
 
 // rowHint is what is said of the row above it, under its controls.
 func rowHint(build func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Padding(4, 0, 8, 162), s.Gap(6)).Children(build)
+	ui.Column().Style(s.Width(s.Fill), s.Padding(s.Pad(4, 0, 8, 162).Logical()), s.Gap(6)).Children(build)
 }
 
 // checkRow is a setting switched by a check box, with what else it takes
@@ -432,7 +433,7 @@ func (a *application) candlesPage(t *ui.Theme, k palette) {
 		}
 		row("砖块大小", func() {
 			renkoBoxValue := ui.NewSignal(st.RenkoBox)
-			ui.NumberInput(renkoBoxValue, 0, 1e12, step).OnChange(func() { st.RenkoBox = renkoBoxValue.Peek() }).Key("renko-box").Style(s.NoShrink(true)).Label(lang.T("砖块大小"))
+			ui.NumberInput(renkoBoxValue, 0, 1e12, step, preciseInput).OnChange(func() { st.RenkoBox = renkoBoxValue.Peek() }).Key("renko-box").Style(s.NoShrink(true)).Label(lang.T("砖块大小"))
 			ui.Text(lang.T("0 为自动 (ATR)")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0))
 		})
 		a.checkRow(&st.RenkoWicks, "显示影线", func() {
@@ -540,7 +541,7 @@ func (a *application) chartPage(t *ui.Theme, k palette) {
 	section(t, "图例")
 	a.checkRow(&st.Title, "品种名称和周期", nil)
 	if st.Title {
-		ui.Row().Style(s.Width(s.Fill), s.MinHeight(34), s.Padding(0, 0, 0, checkW), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(34), s.Padding(s.Pad(0, 0, 0, checkW).Logical()), s.Align(s.Center)).Children(func() {
 			logoValue := ui.NewSignal(st.Logo)
 			ui.Checkbox(logoValue, lang.T("品种图标")).OnChange(func() { st.Logo = logoValue.Peek() }).Key("check-品种图标")
 		})
@@ -550,7 +551,7 @@ func (a *application) chartPage(t *ui.Theme, k palette) {
 	a.checkRow(&st.VolumeValue, "成交量", nil)
 	a.checkRow(&st.IndTitles, "指标名称", nil)
 	if st.IndTitles {
-		ui.Row().Style(s.Width(s.Fill), s.MinHeight(34), s.Padding(0, 0, 0, checkW), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(34), s.Padding(s.Pad(0, 0, 0, checkW).Logical()), s.Align(s.Center)).Children(func() {
 			inputsValue := ui.NewSignal(st.IndInputs)
 			ui.Checkbox(inputsValue, lang.T("指标输入")).OnChange(func() { st.IndInputs = inputsValue.Peek() }).Key("check-指标输入")
 		})
@@ -583,7 +584,7 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 			Tooltip(lang.T("不勾时，新开的图表和换品种、换周期后，价格坐标固定在第一次显示的范围，不跟着 K 线缩放；右键菜单的「自动缩放价格」随时可以打开"))
 
 		priceOnlyValue := ui.NewSignal(st.PriceOnly)
-		ui.Checkbox(priceOnlyValue, lang.T("仅缩放 K 线")).OnChange(func() { st.PriceOnly = priceOnlyValue.Peek(); a.publishUI(); a.cell.repaintData() }).Key("check-仅缩放 K 线").Style(s.Margin(0, 0, 0, 12))
+		ui.Checkbox(priceOnlyValue, lang.T("仅缩放 K 线")).OnChange(func() { st.PriceOnly = priceOnlyValue.Peek(); a.publishUI(); a.cell.repaintData() }).Key("check-仅缩放 K 线").Style(s.Margin(s.Pad(0, 0, 0, 12).Logical()))
 	})
 	row("自动和对数按钮", func() {
 		a.dropdown("自动和对数按钮", buttonModes, st.Buttons, func(v string) { st.Buttons = v })
@@ -602,7 +603,7 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 			Tooltip(lang.T("在最高那根 K 线的上影线顶端、最低那根的下影线底端标出价格，跟着 K 线走"))
 
 		highLowValue := ui.NewSignal(st.HighLow)
-		ui.Checkbox(highLowValue, lang.T("价格轴上")).OnChange(func() { st.HighLow = highLowValue.Peek() }).Key("check-高低点价格轴上").Style(s.Margin(0, 0, 0, 12))
+		ui.Checkbox(highLowValue, lang.T("价格轴上")).OnChange(func() { st.HighLow = highLowValue.Peek() }).Key("check-高低点价格轴上").Style(s.Margin(s.Pad(0, 0, 0, 12).Logical()))
 	})
 	a.checkRow(&st.Countdown, "当前 K 线结束倒计时", nil)
 	a.checkRow(&st.IndValues, "指标最新值", nil)
@@ -750,7 +751,7 @@ func (a *application) apiPage(t *ui.Theme, k palette) {
 		})
 	})
 	a.checkRow(&a.set.AIScripts, "允许 AI 修改脚本", nil)
-	ui.Text(lang.T("允许后，AI 可以新建和改写你的 Pine 脚本。改写前的版本留在脚本文件夹的 backup 里；编译不过的不会保存；正在自动交易或往 Webhook 发信号的脚本不能改。以前添加过 OpenBar 的，要先删掉再用上面的命令重新添加。")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(0, 0, 8, checkW))
+	ui.Text(lang.T("允许后，AI 可以新建和改写你的 Pine 脚本。改写前的版本留在脚本文件夹的 backup 里；编译不过的不会保存；正在自动交易或往 Webhook 发信号的脚本不能改。以前添加过 OpenBar 的，要先删掉再用上面的命令重新添加。")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(s.Pad(0, 0, 8, checkW).Logical()))
 	ui.Text(lang.F("工具：%s", mcpToolNames())).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(6, 0, 0, 0))
 	section(t, "可用接口")
 	ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Radius(6), s.Background(k.field)).Children(func() {
@@ -862,7 +863,7 @@ func (a *application) tradePage(t *ui.Theme, k palette) {
 		on   *bool
 		name string
 	}{{&a.confirmBuy, "买入确认"}, {&a.confirmSell, "卖出确认"}, {&a.confirmClose, "平仓确认"}, {&a.confirmStop, "止盈止损确认"}, {&a.confirmCancel, "撤单确认"}} {
-		ui.Row().Style(s.Width(s.Fill), s.MinHeight(34), s.Padding(0, 0, 0, checkW), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(34), s.Padding(s.Pad(0, 0, 0, checkW).Logical()), s.Align(s.Center)).Children(func() {
 			onValue := ui.NewSignal(*it.on)
 			ui.Checkbox(onValue, lang.T(it.name)).OnChange(func() { *it.on = onValue.Peek() }).Key("check-" + it.name).Disabled(func() bool { return !enabled.Get() })
 		})

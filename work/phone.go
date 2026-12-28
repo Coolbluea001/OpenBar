@@ -59,7 +59,7 @@ func (a *application) phoneHeader(t *ui.Theme, k palette, wide bool) {
 		last, _, chg, ok, moved := a.lastPrice()
 		return head{a.symbol, last, chg, ok, moved}
 	})
-	ui.Row().Key("phone-head").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(phoneHeadH), mygostyle.NoShrink(true), mygostyle.Padding(0, 4, 0, 8), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
+	ui.Row().Key("phone-head").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(phoneHeadH), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 8).Logical()), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
 		b := ui.ButtonBase().Key("phone-symbol").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(phoneHeadH-6), mygostyle.Padding(0, 4), mygostyle.Radius(6)).Label(lang.T("切换品种"))
 		b.OnClick(func() { a.openSymSearch("") })
 		b.Children(func() {
@@ -218,7 +218,7 @@ func (a *application) dialogSize(panel ui.Element, size ui.Reader[ui.Size], w, h
 // phoneDialogHeader is dialogHeader for a dialog covering a phone: its close
 // button a finger's size, and nothing to drag it by.
 func phoneDialogHeader(t *ui.Theme, k palette, title, closeLabel string, close func()) {
-	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(phoneHeadH), mygostyle.NoShrink(true), mygostyle.Padding(0, 6, 0, 16), mygostyle.Align(mygostyle.Center)).Children(func() {
+	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(phoneHeadH), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 6, 0, 16).Logical()), mygostyle.Align(mygostyle.Center)).Children(func() {
 		ui.Text(lang.T(title)).Style(mygostyle.FontSize(18), mygostyle.FontWeight(600), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
 		x := ui.ButtonBase().Key(closeLabel).Style(mygostyle.Width(phoneRowH), mygostyle.Height(phoneRowH), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6)).Label(lang.T(closeLabel))
 		x.Children(func() {
