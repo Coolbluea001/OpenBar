@@ -136,6 +136,10 @@ type strategyLot struct {
 	entryFee   float64
 	entryBar   int
 	entryTime  int64
+	// rest is what was left of entryBar once the lot was bought within it;
+	// whole is that it was bought at the open.
+	rest  market.Bar
+	whole bool
 }
 
 type strategyState struct {
@@ -382,6 +386,7 @@ func (st *strategyState) openPosition(side int, qty, price float64, barIdx int, 
 		entryFee:   st.fee(price, qty),
 		entryBar:   barIdx,
 		entryTime:  barTime,
+		whole:      true,
 	})
 	st.syncPos()
 	return true
@@ -671,6 +676,54 @@ func (st *strategyState) fillEntryOrder(ord pendingOrder, fillPrice float64, bar
 	})
 }
 
+// restOf is what is left of bar once its price has come to each of levels in
+// turn: from the last of them on, as a bar opening there. Within a bar the
+// price goes as on TradingView, from the open to the nearer of the high and
+// the low, to the other, and to the close.
+func restOf(bar market.Bar, levels ...float64) market.Bar {
+	path := []float64{bar.O, bar.L, bar.H, bar.C}
+	if bar.H-bar.O < bar.O-bar.L {
+		path[1], path[2] = bar.H, bar.L
+	}
+	at := path[0]
+	path = path[1:]
+	for _, level := range levels {
+		for len(path) > 1 && (level < min(at, path[0]) || level > max(at, path[0])) {
+			at, path = path[0], path[1:]
+		}
+		at = level
+	}
+	rest := bar
+	rest.O, rest.H, rest.L = at, max(at, slices.Max(path)), min(at, slices.Min(path))
+	return rest
+}
+
+// fillWithin fills ord at price within bar i, once the price has come by
+// way of via. What came before is no part of the bar its exits are held
+// against.
+func (st *strategyState) fillWithin(ord pendingOrder, price float64, i int, bar market.Bar, tick float64, via ...float64) {
+	st.fillEntryOrder(ord, price, i, bar.T, tick)
+	if n := len(st.lots); n > 0 && price != bar.O && st.lots[n-1].entryBar == i && st.lots[n-1].entryID == ord.id {
+		st.lots[n-1].rest, st.lots[n-1].whole = restOf(bar, append(via, price)...), false
+	}
+}
+
+// exitBar is what of bar i an exit from entryID is held against: what was
+// left of it when the lots it closes were bought within it.
+func (st *strategyState) exitBar(entryID string, i int, bar market.Bar) market.Bar {
+	rest := bar
+	for _, lot := range st.lots {
+		if entryID != "" && lot.entryID != entryID {
+			continue
+		}
+		if lot.whole || lot.entryBar != i {
+			return bar
+		}
+		rest = lot.rest
+	}
+	return rest
+}
+
 func (st *strategyState) beforeBar(i int, bar market.Bar, tick float64) {
 	// 1. Process pending orders placed on earlier bars.
 	if len(st.pending) > 0 {
@@ -693,26 +746,26 @@ func (st *strategyState) beforeBar(i int, bar market.Bar, tick float64) {
 					st.fillEntryOrder(ord, bar.O, i, bar.T, tick)
 				case hasLimit && !hasStop:
 					if ord.side > 0 && bar.L <= ord.limit {
-						st.fillEntryOrder(ord, math.Min(bar.O, ord.limit), i, bar.T, tick)
+						st.fillWithin(ord, math.Min(bar.O, ord.limit), i, bar, tick)
 					} else if ord.side < 0 && bar.H >= ord.limit {
-						st.fillEntryOrder(ord, math.Max(bar.O, ord.limit), i, bar.T, tick)
+						st.fillWithin(ord, math.Max(bar.O, ord.limit), i, bar, tick)
 					} else {
 						remaining = append(remaining, ord)
 					}
 				case hasStop && !hasLimit:
 					if ord.side > 0 && bar.H >= ord.stop {
-						st.fillEntryOrder(ord, math.Max(bar.O, ord.stop), i, bar.T, tick)
+						st.fillWithin(ord, math.Max(bar.O, ord.stop), i, bar, tick)
 					} else if ord.side < 0 && bar.L <= ord.stop {
-						st.fillEntryOrder(ord, math.Min(bar.O, ord.stop), i, bar.T, tick)
+						st.fillWithin(ord, math.Min(bar.O, ord.stop), i, bar, tick)
 					} else {
 						remaining = append(remaining, ord)
 					}
 				default:
 					// Stop-limit: trigger on stop, fill at limit if reachable on this bar.
 					if ord.side > 0 && bar.H >= ord.stop && bar.L <= ord.limit {
-						st.fillEntryOrder(ord, math.Min(math.Max(bar.O, ord.stop), ord.limit), i, bar.T, tick)
+						st.fillWithin(ord, math.Min(math.Max(bar.O, ord.stop), ord.limit), i, bar, tick, max(bar.O, ord.stop))
 					} else if ord.side < 0 && bar.L <= ord.stop && bar.H >= ord.limit {
-						st.fillEntryOrder(ord, math.Max(math.Min(bar.O, ord.stop), ord.limit), i, bar.T, tick)
+						st.fillWithin(ord, math.Max(math.Min(bar.O, ord.stop), ord.limit), i, bar, tick, min(bar.O, ord.stop))
 					} else {
 						remaining = append(remaining, ord)
 					}
@@ -741,6 +794,7 @@ func (st *strategyState) beforeBar(i int, bar market.Bar, tick float64) {
 			kept = append(kept, ex)
 			continue
 		}
+		bar := st.exitBar(ex.fromEntry, i, bar)
 		stopPrice := ex.stop
 		if !validPrice(stopPrice) && !math.IsNaN(ex.loss) && ex.loss > 0 {
 			stopPrice = refPrice - float64(st.posSide)*ex.loss*tick
