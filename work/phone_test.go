@@ -296,7 +296,7 @@ func TestPhoneTradingPagesFit(t *testing.T) {
 			a.trading.Profiles, a.trading.Config = []trading.Config{cfg}, cfg
 			a.toggleRealTrading()
 			a.realTrade.Orders, a.realTrade.ReportOpen = []trading.Order{order}, true
-		}, []string{"关闭真实交易统计"}},
+		}, []string{"关闭真实交易统计", "刷新账户与记录", "把真实交易记录导出为 Excel 文件"}},
 	} {
 		a, tt := phoneApp(393, 852)
 		a.file = filepath.Join(t.TempDir(), "settings.json")
@@ -304,9 +304,6 @@ func TestPhoneTradingPagesFit(t *testing.T) {
 		a.publishUI()
 		tt.Frame()
 		tt.Frame()
-		if tt.HasText("导出 Excel") {
-			t.Errorf("%s: offers an export a phone cannot hand over", name)
-		}
 		for _, label := range c.shown {
 			if r, ok := tt.Find(label); !ok || r.X < 0 || r.X+r.W > 393 {
 				t.Errorf("%s, %s: at %+v, found %v", name, label, r, ok)
@@ -568,10 +565,7 @@ func TestPhoneReplayControlsAndReportFit(t *testing.T) {
 		}
 		tt.Frame()
 		tt.Frame()
-		onScreen(t, tt, size.X, "关闭交易统计", "重置模拟账户")
-		if tt.HasText("导出 Excel") {
-			t.Error("a phone cannot reach the file an export writes")
-		}
+		onScreen(t, tt, size.X, "关闭交易统计", "重置模拟账户", "把模拟交易记录导出为 Excel 文件")
 		if size.Y < 759 {
 			continue // the trades are below the fold
 		}

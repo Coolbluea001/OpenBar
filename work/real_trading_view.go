@@ -1421,12 +1421,10 @@ func (a *application) buildRealTradingDialog(t *ui.Theme, k palette) {
 					defer a.publishUI()
 					a.refreshRealTrading(true)
 				})
-				if !a.phone { // a phone's save dialog leaves the file out of the user's reach
-					ui.Button(lang.T("导出 Excel")).Key("real-report-export-excel").Label(lang.T("把真实交易记录导出为 Excel 文件")).OnClick(func() {
-						defer a.publishUI()
-						a.exportRealTradingExcel()
-					})
-				}
+				ui.Button(lang.T("导出 Excel")).Key("real-report-export-excel").Label(lang.T("把真实交易记录导出为 Excel 文件")).OnClick(func() {
+					defer a.publishUI()
+					a.exportRealTradingExcel()
+				})
 				ui.Box().Style(mygostyle.Grow(1))
 				ui.PrimaryButton(lang.T("关闭")).OnClick(func() {
 					defer a.publishUI()

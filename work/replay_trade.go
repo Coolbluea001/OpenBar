@@ -466,13 +466,9 @@ func (a *application) buildPaperReportDialog(t *ui.Theme, k palette) {
 						a.save()
 					}
 				})
-				// A phone's save dialog only names a file in the app's temporary
-				// folder, out of the user's reach.
-				if !a.phone {
-					ui.Button(lang.T("导出 Excel")).Key("replay-report-export-excel").Label(lang.T("把模拟交易记录导出为 Excel 文件")).OnClick(func() {
-						a.exportPaperTradingExcel(sim, a.symbol)
-					})
-				}
+				finger(ui.Button(lang.T("导出 Excel")).Key("replay-report-export-excel").Label(lang.T("把模拟交易记录导出为 Excel 文件"))).OnClick(func() {
+					a.exportPaperTradingExcel(sim, a.symbol)
+				})
 				ui.Box().Style(mygostyle.Grow(1))
 				finger(ui.PrimaryButton(lang.T("关闭")).Key("replay-report-close")).OnClick(func() {
 					sim.ReportOpen = false
