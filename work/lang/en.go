@@ -763,6 +763,27 @@ var en = map[string]string{
 	"线性回归通道":         "Linear Regression Channel",
 	"显示回归直通道":        "Show regression channel",
 
+	// 拉斯维加斯通道 (Vegas Tunnel).
+	"拉斯维加斯通道":        "Vegas Tunnel",
+	"过滤线 EMA":        "Filter EMA",
+	"过滤线 EMA12":      "Filter EMA12",
+	"隧道快线 EMA":       "Fast tunnel EMA",
+	"隧道慢线 EMA":       "Slow tunnel EMA",
+	"长期隧道快 EMA":      "Long tunnel fast EMA",
+	"长期隧道慢 EMA":      "Long tunnel slow EMA",
+	"显示长期隧道 576/676": "Show long tunnel 576/676",
+	"显示过滤线 EMA12":    "Show filter EMA12",
+	"显示选项":           "Display",
+	"隧道 EMA144":      "Tunnel EMA144",
+	"隧道 EMA169":      "Tunnel EMA169",
+	"维加斯隧道":          "Vegas tunnel",
+	"长隧道 EMA576":     "Long tunnel EMA576",
+	"长隧道 EMA676":     "Long tunnel EMA676",
+	"长期隧道":           "Long tunnel",
+	"配色":             "Colors",
+	"多头色":            "Bullish color",
+	"空头色":            "Bearish color",
+
 	// 自动趋势线 (Auto Trendlines, adapted from DojiEmoji's MPL 2.0 script).
 	"自动趋势线": "Auto Trendlines",
 	"分形":    "Fractals",
