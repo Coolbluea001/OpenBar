@@ -376,6 +376,34 @@ func (a *application) moveWatch(rows []watchRow, from, to int) {
 	a.save()
 }
 
+// watchMovable is whether the watchlist shows in the user's own order.
+func (a *application) watchMovable() bool {
+	return a.set.WatchSort.Col == "" && a.set.FlagFilter == ""
+}
+
+// moveItems are the menu's items moving sym within its section.
+func (a *application) moveItems(m *ui.Menu, sym string) {
+	rows := a.watchRows()
+	at := slices.IndexFunc(rows, func(r watchRow) bool { return r.sym == sym })
+	if at < 0 {
+		return
+	}
+	in := func(i int) bool {
+		return i >= 0 && i < len(rows) && rows[i].sym != "" && rows[i].sec.key == rows[at].sec.key
+	}
+	top := at
+	for in(top - 1) {
+		top--
+	}
+	for _, o := range []struct {
+		label string
+		to    int
+		can   bool
+	}{{"置顶", top, in(at - 1)}, {"上移", at - 1, in(at - 1)}, {"下移", at + 2, in(at + 1)}} {
+		m.Item(lang.T(o.label)).Disabled(!o.can).OnClick(func() { a.moveWatch(rows, at, o.to) })
+	}
+}
+
 // moveTo moves sym, in the user's own list, into its section group, after
 // the section's markets among above (all of them for nil).
 func (a *application) moveTo(sym, group string, above []watchRow) {
@@ -650,7 +678,11 @@ func (a *application) watchlistRows(t *ui.Theme, k palette, cols int, nums []sho
 				base, _ := a.names(r.sym)
 				return [2]string{base, a.after(r.sym)}
 			})
-			ui.DynamicOn(name.Get, func([2]string) { a.quoteRow(t, k, r.sym, nums) })
+			ui.DynamicOn(name.Get, func([2]string) {
+				if e := a.quoteRow(t, k, r.sym, nums); cols > 1 {
+					e.ContextMenu(func(m *ui.Menu) { a.rowMenu(m, r.sym) })
+				}
+			})
 		}
 	}
 	unwatch := func(e ui.Element) {
@@ -680,8 +712,15 @@ func (a *application) watchlistRows(t *ui.Theme, k palette, cols int, nums []sho
 			})
 			return
 		}
-		ui.DynamicOn(func() bool { a.watchRevision.Get(); return a.set.WatchSort.Col == "" && a.set.FlagFilter == "" }, func(canMove bool) {
-			list := ui.List(rows.Get, key, func(r watchRow, _ ui.ListRow) { row(r) }).Header(func(r watchRow) bool { return r.sym == "" })
+		ui.DynamicOn(func() bool { a.watchRevision.Get(); return a.watchMovable() }, func(canMove bool) {
+			list := ui.List(rows.Get, key, func(r watchRow, at ui.ListRow) {
+				row(r)
+				if r.sym != "" {
+					// On what the list drags: a finger held then drags the
+					// row as it moves on, and opens the menu if it lifts there.
+					at.Element().ContextMenu(func(m *ui.Menu) { a.rowMenu(m, r.sym) })
+				}
+			}).Header(func(r watchRow) bool { return r.sym == "" })
 			ui.Watch(func() string { a.watchRevision.Get(); return a.reveal }, func(sym, _ string) {
 				if sym == "" {
 					return
@@ -944,6 +983,10 @@ func (a *application) flagFilterButton(t *ui.Theme, k palette) {
 // rowMenu is a watchlist row's right-click menu: its flag, the section it
 // is in, in a list of the user's own, and taking it off.
 func (a *application) rowMenu(m *ui.Menu, sym string) {
+	if a.mobile && a.watchMovable() {
+		a.moveItems(m, sym)
+		m.Separator()
+	}
 	now := a.set.Flags[sym]
 	for _, f := range flagColors {
 		key := f.key

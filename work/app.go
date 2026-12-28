@@ -385,6 +385,7 @@ type application struct {
 	// suggested ("" when canceled). The tests keep them in.
 	notifyDesktop func(title, body string)
 	haptic        func() // the tick of a finger held
+	penInk        bool   // the pen drew with the tool in hand: fingers only pan
 	copyText      func(text string)
 	copyImage     func(png []byte) error
 	saveImage     func(name string, png []byte) (string, error)

@@ -13,6 +13,10 @@ const (
 	flingTau   = 325 * time.Millisecond // how a chart flung slows, as TradingView's app
 	flingLeast = 0.15                   // the speed, in DIPs a millisecond, that flings it
 	flingMost  = 6
+
+	penTwice = 400         // milliseconds between a double tap's presses, which the system does not count for a pen
+	penNear  = 24          // and DIPs between them
+	penGone  = time.Second // a pen down moves all the while: one that did not for so long, the system took
 )
 
 // chartFingers is what fingers do on a chart of a phone or tablet. One pans
@@ -20,6 +24,11 @@ const (
 // moves, that finger and the next ones, until a tap. Two zoom and pan it
 // together. MyGo's own long press ends the finger's press, so that it could
 // not go on to move the crosshair without lifting: this waits for its own.
+//
+// A pen does as one finger. While a tool is in hand and the pen drew with it,
+// fingers only pan and zoom. The palm beside a pen does nothing: MyGo keeps one
+// press for the window, which the palm's end takes from the pen, whose moves
+// then come as a hovering pointer's (adrift).
 type chartFingers struct {
 	a  *application
 	cl *cell
@@ -36,6 +45,47 @@ type chartFingers struct {
 	trail             []fingerAt
 	pinchX, pinchY    float32
 	pinchAt, twoAt    time.Time // the last pinch; when two fingers were last on it
+
+	pen, adrift bool      // the pen is down; its press was lost to the palm
+	byPen       bool      // what was last on the chart is a pen, which leaves no pointer hovering
+	penAt       time.Time // when it last did something
+	tapX, tapY  float32   // its last press, and how many came in a row
+	tapMs       float64
+	taps        int
+
+	pans   bool      // this finger only pans: the pen has the tool
+	before *inkState // the drawings as this finger landed, unless it pans
+}
+
+// inkState is what a finger that places or drags a drawing changes.
+type inkState struct {
+	drawings   []drawing
+	undo, redo [][]drawing
+	creating   *drawing
+	stage      int
+	tool       string
+	ruler      ruler
+	sel        int64
+	editText   bool
+}
+
+func (a *application) inkState() *inkState {
+	s := &inkState{cloneDrawings(a.set.Drawings[a.symbol]), a.undo, a.redo, nil, a.stage, a.tool, a.ruler, a.sel, a.editText}
+	if a.creating != nil {
+		d := cloneDrawing(*a.creating)
+		s.creating = &d
+	}
+	return s
+}
+
+// takeBack undoes what a finger did that turned out to be a palm, or the first
+// of two.
+func (a *application) takeBack(s *inkState) {
+	a.setDrawings(s.drawings)
+	a.undo, a.redo, a.lastEdit = s.undo, s.redo, ""
+	a.creating, a.stage, a.tool, a.ruler, a.sel, a.editText = s.creating, s.stage, s.tool, s.ruler, s.sel, s.editText
+	a.drag = dragNone
+	a.save()
 }
 
 type fingerAt struct {
@@ -50,11 +100,98 @@ func (f *chartFingers) endHold() {
 	}
 }
 
-// pointer takes one finger's events; false for a mouse's or trackpad's.
+// pointer takes a finger's or the pen's events; false for a mouse's or
+// trackpad's.
 func (f *chartFingers) pointer(ev ui.PointerEvent) bool {
-	if ev.Pointer != ui.PointerTouch && !f.down {
-		return false
+	pen := ev.Pointer == ui.PointerPen && ev.Kind != ui.PointerCancel
+	if f.pen && !pen {
+		if ev.Kind != ui.PointerPress || f.c.Now().Sub(f.penAt) < penGone { // the palm
+			f.adrift = f.adrift || ev.Kind == ui.PointerRelease || ev.Kind == ui.PointerCancel
+			return true
+		}
+		f.end(ui.PointerRelease)
 	}
+	switch {
+	case !pen && ev.Pointer != ui.PointerTouch && !f.down:
+		return false
+	case !pen && ev.Kind != ui.PointerPress && !f.down:
+		return true
+	case pen:
+		f.penAt = f.c.Now()
+		switch {
+		case ev.Kind == ui.PointerPress:
+			if f.pen { // it lifted unheard, off the chart
+				f.end(ui.PointerRelease)
+			} else if f.down { // the palm landed first
+				f.end(ui.PointerCancel)
+			}
+			f.pen, f.byPen, f.adrift = true, true, false
+			ev.Clicks = f.countTaps(ev)
+		case !f.pen:
+			return true
+		default:
+			f.adrift, f.pen = false, ev.Kind == ui.PointerMove
+		}
+	}
+	f.follow(ev)
+	return true
+}
+
+// end lifts the finger or pen down where it last was.
+func (f *chartFingers) end(kind ui.PointerEventKind) {
+	f.pen, f.adrift = false, false
+	f.follow(ui.PointerEvent{Kind: kind, X: *f.hx, Y: *f.hy})
+}
+
+func (f *chartFingers) countTaps(ev ui.PointerEvent) int {
+	ms := f.ms(ev)
+	if f.moved || ms-f.tapMs > penTwice || math.Hypot(float64(ev.X-f.tapX), float64(ev.Y-f.tapY)) > penNear {
+		f.taps = 0
+	}
+	f.taps++
+	f.tapX, f.tapY, f.tapMs = ev.X, ev.Y, ms
+	return f.taps
+}
+
+// hover takes a pointer's moves without a press, the pen's own once adrift. It
+// reports whether the crosshair is not to follow them.
+func (f *chartFingers) hover(x, y float32) bool {
+	if f.pen {
+		if f.adrift {
+			f.penAt = f.c.Now()
+			f.follow(ui.PointerEvent{Kind: ui.PointerMove, X: x, Y: y, Pointer: ui.PointerPen})
+		}
+		return true
+	}
+	if f.cl.tracking || f.pinching() || f.c.Now().Sub(f.penAt) < time.Second {
+		return true
+	}
+	f.byPen = false
+	return false
+}
+
+// observe hears the pen lift that no press tells of.
+func (f *chartFingers) observe(ev ui.InputEvent) {
+	if f.pen && f.adrift && ev.Kind == ui.InputPointerUp && ev.Pointer == ui.PointerPen {
+		f.pointer(ui.PointerEvent{Kind: ui.PointerRelease, X: ev.X, Y: ev.Y, Pointer: ui.PointerPen})
+	}
+}
+
+// input hands the chart an event, without the tool in hand and the drawing
+// selected from a finger that only pans.
+func (f *chartFingers) input(ev ui.PointerEvent) {
+	a := f.a
+	if f.pans {
+		tool, creating, measure, sel := a.tool, a.creating, a.ruler, a.sel
+		a.tool, a.creating, a.ruler, a.sel = "", nil, ruler{}, 0
+		defer func() { a.tool, a.creating, a.ruler, a.sel = tool, creating, measure, sel }()
+		ev.Clicks = min(ev.Clicks, 1)
+	}
+	a.chartInput(ev)
+}
+
+// follow has the chart follow the finger or the pen.
+func (f *chartFingers) follow(ev ui.PointerEvent) {
 	a, cl := f.a, f.cl
 	var was view
 	a.on(cl, func() {
@@ -72,22 +209,32 @@ func (f *chartFingers) pointer(ev ui.PointerEvent) bool {
 		a.publishUI()
 	}
 	f.redraw(was)
-	return true
 }
 
 func (f *chartFingers) press(ev ui.PointerEvent) {
 	a := f.a
 	f.endHold()
 	f.down, f.moved, f.held = true, false, false
-	f.x, f.y, f.trail = ev.X, ev.Y, f.trail[:0]
+	f.x, f.y, f.trail, f.pans, f.before = ev.X, ev.Y, f.trail[:0], false, nil
 	if a.tracking {
 		f.crossX, f.crossY = *f.hx, *f.hy
+		if f.pen { // its tip covers nothing: the crosshair comes to it
+			f.crossX, f.crossY = ev.X, ev.Y
+		}
 		return
 	}
+	if f.pen {
+		a.penInk = a.inking()
+	}
+	f.pans = !f.pen && a.penInk && a.inking()
+	before := a.inkState()
 	*f.hx, *f.hy = ev.X, ev.Y
 	a.menuDrawing, a.tapped = 0, 0
-	a.chartInput(ev)
-	*f.over = a.fingerDraws()
+	f.input(ev)
+	*f.over = !f.pans && a.fingerDraws()
+	if a.drag != dragChart {
+		f.before = before
+	}
 	if a.drag == dragChart && !a.inking() && ev.X < a.plotW && ev.Y < a.boxH-timeH {
 		f.stopHold = f.c.After(fingerHold, f.crosshair)
 	}
@@ -137,8 +284,8 @@ func (f *chartFingers) move(ev ui.PointerEvent) {
 		return
 	}
 	*f.hx, *f.hy = ev.X, ev.Y
-	a.chartInput(ev)
-	*f.over = a.fingerDraws()
+	f.input(ev)
+	*f.over = !f.pans && a.fingerDraws()
 	f.trail = append(f.trail, fingerAt{f.ms(ev), ev.X})
 	for len(f.trail) > 2 && f.trail[len(f.trail)-1].ms-f.trail[0].ms > 100 {
 		f.trail = f.trail[1:]
@@ -162,8 +309,11 @@ func (f *chartFingers) lift(ev ui.PointerEvent) {
 		ev.X, ev.Y = f.x, f.y
 	}
 	panned := a.drag == dragChart
-	a.chartInput(ev)
+	f.input(ev)
 	*f.over = false
+	if !let && f.before != nil {
+		a.takeBack(f.before)
+	}
 	switch {
 	case !let || !panned:
 	case f.moved:
@@ -176,6 +326,9 @@ func (f *chartFingers) lift(ev ui.PointerEvent) {
 // pinch takes two fingers', or a trackpad's: the bars under them stay under
 // them as they part, close and move.
 func (f *chartFingers) pinch(p ui.Pinch) {
+	if f.pen {
+		return
+	}
 	a, cl := f.a, f.cl
 	var was view
 	a.on(cl, func() {

@@ -117,7 +117,7 @@ func (a *application) pickTool(kind string) {
 		kind = ""
 	}
 	a.clearRuler()
-	a.tool = kind
+	a.tool, a.penInk = kind, false
 	if g, ok := a.groupOf(kind); ok && *g.last != kind {
 		*g.last = kind
 		a.save()
@@ -346,9 +346,9 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 		d, h := a.hitDrawing(m, ev.X, ev.Y)
 		justDrawn := d != nil && d.ID == a.justDrawn
 		a.justDrawn = 0
-		// A finger panning lands on drawings: it drags the one selected only,
+		// A finger or pen panning lands on drawings: it drags the one selected only,
 		// and a tap selects.
-		if a.mobile && ev.Pointer == ui.PointerTouch && ev.Clicks < 2 && (d == nil || d.ID != a.sel) {
+		if a.mobile && ev.Pointer != ui.PointerMouse && ev.Clicks < 2 && (d == nil || d.ID != a.sel) {
 			if d != nil {
 				a.tapped = d.ID
 			}

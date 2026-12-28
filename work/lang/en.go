@@ -1665,6 +1665,7 @@ var en = map[string]string{
 	"这个品种还没有警报。价格轴上点 ⊕ 添加": "No alerts on this market yet. Click ⊕ by the price axis to add one",
 	"%d 个点":    "%d points",
 	"在图表上选中%s": "Select %s on the chart",
+	"置顶":       "Move to top",
 	"上移":       "Move up",
 	"下移":       "Move down",
 	"隐藏这条画线":   "Hide drawing",

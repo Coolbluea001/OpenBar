@@ -890,13 +890,13 @@ func (a *application) chart(t *ui.Theme, k palette) {
 	ui.OnCleanup(hand.endHold)
 	menuOpen := ui.NewSignal(false)
 	box.Style(mygostyle.Cursor(cursorShape)).OnHover(func(in bool) {
-		over = in && !(a.mobile && hand.pinching()) || cl.tracking
+		over = in && !(a.mobile && (hand.pinching() || hand.byPen)) || cl.tracking
 		if in {
 			cl.legendRow = ""
 		}
 		refreshPointer()
 	}).OnPointerMove(func(x, y float32) {
-		if a.mobile && (cl.tracking || hand.pinching()) {
+		if a.mobile && hand.hover(x, y) {
 			return
 		}
 		r := box.Bounds()
@@ -979,6 +979,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		})
 	}
 	if a.mobile {
+		box.ObserveInput(hand.observe)
 		// ContextMenu would open for a finger held too, which the crosshair
 		// is for: a trackpad's click opens it, by the pointer.
 		at := ui.Box().Key("chart-menu").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0), mygostyle.Width(1), mygostyle.Height(1), ui.LivePose(func() mygostyle.Transform { menuOpen.Get(); return mygostyle.Transform{X: hx, Y: hy} })).PassThrough(true)
@@ -1909,7 +1910,7 @@ var checkIcon = svg("<path d='m3.5 8.5 3 3 6-7'/>")
 // quoteRow is one market on the watchlist: name, last price and the day's
 // move, with a flag and a remove button. act reports a click on the remove
 // button. Listed names and crypto exchanges sit below the symbol.
-func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownCol) {
+func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownCol) ui.Element {
 	base, _ := a.names(sym)
 	tag, label := exchangeTag(sym), base+a.after(sym)
 	if tag != "" {
@@ -1919,7 +1920,7 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 	if market.IsListed(sym) {
 		head, sub = "", strings.TrimSpace(a.after(sym))
 	}
-	row := ui.Row().Key("row-"+sym).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(quoteRowH), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, watchRemovePad, 0, 16).Logical()), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label).ContextMenu(func(m *ui.Menu) { a.rowMenu(m, sym) })
+	row := ui.Row().Key("row-"+sym).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(quoteRowH), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, watchRemovePad, 0, 16).Logical()), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label)
 	hovered := ui.NewSignal(false)
 	row.OnHover(hovered.Set).OnClick(func() {
 		if sym != a.symbol {
@@ -1953,10 +1954,11 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 			a.symIcon(sym, 24)
 			ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0)).Children(func() {
 				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(2), mygostyle.Align(mygostyle.Start)).Children(func() {
+					// A RichText takes the press, which would not drag the row.
 					ui.RichText(func() {
 						ui.Text(base).Style(mygostyle.FontSize(14), mygostyle.FontWeight(600), mygostyle.TextColor(k.text))
 						ui.Text(head).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
-					}).
+					}).PassThrough(true).
 						Style(mygostyle.Shrink(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
 					if a.feedMeta(sym).Delay > 0 { // TradingView's D, high beside the name
 
@@ -2015,6 +2017,7 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 			})
 		})
 	})
+	return row
 }
 
 // flagRibbon is a watchlist row's flag, on its left edge as TradingView's:
