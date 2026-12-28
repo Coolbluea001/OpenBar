@@ -148,9 +148,13 @@ func (a *application) deck() *watchDeck {
 // watchedSymbols are the markets of the watchlist shown, each once: those
 // whose quotes and day's opens come.
 func (a *application) watchedSymbols() []string {
-	d := a.deck()
+	return deckSymbols(a.deck(), a.set.Watch)
+}
+
+// deckSymbols are the markets of d, each once, or of byMarket for none.
+func deckSymbols(d *watchDeck, byMarket []string) []string {
 	if d == nil {
-		return slices.Clone(a.set.Watch)
+		return slices.Clone(byMarket)
 	}
 	var out []string
 	for _, g := range d.Groups {
@@ -571,6 +575,7 @@ func (a *application) commitName() {
 	switch n.what {
 	case "deck-rename":
 		d.Name = uniqueName(name, a.deckNames())
+		a.renameAlertList(n.old, d.Name)
 		a.set.ActiveDeck = d.Name
 	case "group":
 		d.Groups = append(cloneGroups(d.Groups), watchGroup{Name: uniqueName(name, a.groupNames())})

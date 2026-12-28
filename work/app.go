@@ -327,6 +327,7 @@ type application struct {
 	alertBars       map[int64]alertBar
 	evaluatedAlerts []priceAlert
 	indAlertSeries  map[int64][]*series
+	listAlerts      map[int64]*listAlert
 	alertID         int64
 	webhookHTTP     *http.Client // posts the alerts' webhooks
 
@@ -558,6 +559,7 @@ func (a *application) start() {
 	a.loadExness()
 	a.loadIcons(false)
 	a.spawn(a.syncClock)
+	a.spawn(a.watchListAlerts)
 	a.watchUpdates()
 	a.watchScripts()
 	a.watchSync()
