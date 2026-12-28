@@ -157,7 +157,7 @@ func (a *application) drawingDialog(t *ui.Theme, k palette) {
 				reset.Get()
 				tab := tabs[drawTabValue.Get()]
 				ui.ScrollView().Key("drawing-tab-"+tab).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0), mygostyle.MaxHeight(func() float32 { return max(0, height()-headerH-tabsH-footerH-2) })).Children(func() {
-					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4, 28, 20, 24)).Children(func() {
+					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(mygostyle.Pad(4, 28, 20, 24).Logical())).Children(func() {
 						switch tab {
 						case "样式":
 							a.drawStylePage(t, k, d)
