@@ -168,8 +168,11 @@ func TestSet(t *testing.T) {
 		}
 	}
 	Set("es")
-	if T("取消") != "Cancelar" || T("没有账号？到信易科技免费注册") != en["没有账号？到信易科技免费注册"] {
-		t.Errorf("T in Spanish: %q, and %q for one it lacks", T("取消"), T("没有账号？到信易科技免费注册"))
+	ok := es["确认"]
+	delete(es, "确认")
+	defer func() { es["确认"] = ok }()
+	if T("取消") != "Cancelar" || T("确认") != en["确认"] {
+		t.Errorf("T in Spanish: %q, and %q for one it lacks", T("取消"), T("确认"))
 	}
 	Set("en")
 	if T("取消") != "Cancel" || T("比特币之外的名字") != "比特币之外的名字" {
