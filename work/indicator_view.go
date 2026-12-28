@@ -154,9 +154,11 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 				a.legendLayout.Update(func(v int) int { return v + 1 })
 			}
 		})
+		cl.legendRows = cl.legendRows[:0]
+		row := func(e ui.Element) { cl.legendRows = append(cl.legendRows, e) }
 		legend.Children(func() {
 			if len(title) > 0 && !a.phone { // a phone's header names the market
-				ui.Row().Style(mygostyle.Gap(6), mygostyle.Margin(mygostyle.Pad(0, 0, 2, 4).Logical()), mygostyle.Align(mygostyle.Center)).PassThrough(true).Children(func() {
+				row(ui.Row().Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Gap(6), mygostyle.Margin(mygostyle.Pad(0, 0, 2, 4).Logical()), mygostyle.Align(mygostyle.Center)).PassThrough(true).Children(func() {
 					if a.set.Chart.Logo {
 						a.symIcon(a.symbol, 20).PassThrough(true)
 					}
@@ -165,13 +167,13 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 						a.on(cl, func() { title, _ = a.legendSpans(k, cl.hoveredBar.Peek()) })
 						return
 					}).Style(mygostyle.SingleLine(true), mygostyle.NoShrink(true)).PassThrough(true)
-				})
+				}))
 			}
 			if len(values) > 0 {
-				a.legendReadout(func(i int) []ui.Span { _, spans := a.legendSpans(k, i); return spans }).Style(mygostyle.Margin(mygostyle.Pad(0, 0, 2, 4).Logical()))
+				row(a.legendReadout(func(i int) []ui.Span { _, spans := a.legendSpans(k, i); return spans }).Style(mygostyle.Margin(mygostyle.Pad(0, 0, 2, 4).Logical())))
 			}
 			for _, cs := range a.compares {
-				a.compareLegendRow(t, k, cs, i)
+				row(a.compareLegendRow(t, k, cs, i))
 			}
 			over := 0
 			for j := range a.indicators {
@@ -181,17 +183,17 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 				if kind, ok := kindOf(a.indicators[j].Kind); ok && !kind.pane {
 					over++
 					if !a.indCollapsed {
-						a.legendRow(t, k, &a.indicators[j], kind, i, false, nil)
-						a.switches(t, k, &a.indicators[j], kind)
+						row(a.legendRow(t, k, &a.indicators[j], kind, i, false, nil))
+						row(a.switches(t, k, &a.indicators[j], kind))
 					}
 				}
 			}
 			if over > 0 {
-				a.legendFold(t, k, over)
+				row(a.legendFold(t, k, over))
 			}
 		})
 	} else {
-		cl.legendBox = ui.Rect{}
+		cl.legendBox, cl.legendRows = ui.Rect{}, nil
 	}
 	dragging := ui.NewSignal(false)
 	for _, pn := range panes {
@@ -275,11 +277,11 @@ var switchIcon = svg("<rect x='1.5' y='4.5' width='13' height='7' rx='3.5'/><cir
 // are its switches (a script's input.bool) under their groups: a click
 // turns one on or off and the indicator works itself out again, its
 // settings not opened.
-func (a *application) switches(t *ui.Theme, k palette, ind *indicator, kind *indKind) {
+func (a *application) switches(t *ui.Theme, k palette, ind *indicator, kind *indKind) ui.Element {
 	if !ind.Toggles || len(kind.switches()) == 0 {
-		return
+		return ui.Element{}
 	}
-	ui.Column().Key(fmt.Sprintf("switches-%d", ind.ID)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Margin(mygostyle.Pad(0, 0, 4, 8).Logical()), mygostyle.Padding(4, 10), mygostyle.Gap(2), mygostyle.Radius(6), mygostyle.Background(a.set.Chart.Background.or(k.bg).Alpha(0.92)), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)).Children(func() {
+	return ui.Column().Key(fmt.Sprintf("switches-%d", ind.ID)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Margin(mygostyle.Pad(0, 0, 4, 8).Logical()), mygostyle.Padding(4, 10), mygostyle.Gap(2), mygostyle.Radius(6), mygostyle.Background(a.set.Chart.Background.or(k.bg).Alpha(0.92)), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)).Children(func() {
 		group := ""
 		for _, p := range kind.switches() {
 			pd := kind.params[p]
@@ -303,7 +305,7 @@ func (a *application) switches(t *ui.Theme, k palette, ind *indicator, kind *ind
 // bar i in its lines' colors and, on hover, its buttons. Hidden, it is
 // grey and keeps the button to show it. With drag, it drags its pane above
 // or below another, and reports whether it is.
-func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *indKind, i int, drag bool, dragging *ui.Signal[bool]) {
+func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *indKind, i int, drag bool, dragging *ui.Signal[bool]) ui.Element {
 	owner := a.cell
 	id := ind.ID
 	showInputs := ind.LegendInputs == "show" || ind.LegendInputs == "" && a.set.Chart.IndInputs
@@ -502,6 +504,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 	if drag {
 		row.OnDragging(dragging.Set)
 	}
+	return row
 }
 
 // legendInputs is how many characters of an indicator's inputs its legend
@@ -511,7 +514,7 @@ const legendInputs = 40
 // legendFold, under the rows of the indicators over the candles, folds
 // them away to leave the candles room, as TradingView's ^ does, and opens
 // them again; folded, it says how many there are.
-func (a *application) legendFold(t *ui.Theme, k palette, n int) {
+func (a *application) legendFold(t *ui.Theme, k palette, n int) ui.Element {
 	label, angle := "收起指标", float32(-90)
 	if a.indCollapsed {
 		label, angle = "展开指标", 90
@@ -528,6 +531,29 @@ func (a *application) legendFold(t *ui.Theme, k palette, n int) {
 		a.indCollapsed = !a.indCollapsed
 		a.save()
 	})
+	return b
+}
+
+// measureLegend brings legendRects up to date with the legend as laid out.
+func (a *application) measureLegend() {
+	chart, n, changed := a.chartEl.Bounds(), 0, false
+	for _, e := range a.legendRows {
+		if !e.Valid() {
+			continue
+		}
+		b := e.Bounds()
+		r := ui.Rect{X: b.X - chart.X, Y: b.Y - chart.Y, W: b.W, H: b.H}
+		if n == len(a.legendRects) {
+			a.legendRects, changed = append(a.legendRects, r), true
+		} else if a.legendRects[n] != r {
+			a.legendRects[n], changed = r, true
+		}
+		n++
+	}
+	if changed || n != len(a.legendRects) {
+		a.legendRects = a.legendRects[:n]
+		a.legendRev++
+	}
 }
 
 // legendHeld is whether row, the legend's row key, has its buttons out: under

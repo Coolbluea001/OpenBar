@@ -109,6 +109,9 @@ type cell struct {
 	paneFocus    *paneTarget         // nil for the normal layout; temporary, never saved
 	indCollapsed bool                // the rows of those over the candles folded away
 	legendBox    ui.Rect             // the legend over the candles in the chart, as the last frame had it
+	legendRows   []ui.Element        // its rows, each as wide as what it shows
+	legendRects  []ui.Rect           // and their boxes in the chart
+	legendRev    int                 // counts the changes of legendRects
 
 	// The comparison symbols overlaid on this chart.
 	compares       []*compareSeries

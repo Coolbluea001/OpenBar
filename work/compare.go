@@ -564,11 +564,11 @@ func compareTags(cmps []projectedCompare, from, to int, y func(float64) float32,
 
 // compareLegendRow renders a comparison series' row in the main chart legend,
 // with its color dot, display name, hover eye/trash actions, and percentage return.
-func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries, i int) {
+func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries, i int) ui.Element {
 	owner := a.cell
 	sym := cs.Symbol
 	name := a.compareDisplayName(sym)
-	row := ui.Row().Key("cmp-"+sym).Style(s.Height(22), s.Padding(0, 4), s.Gap(4), s.Align(s.Center), s.Radius(4)).
+	row := ui.Row().Key("cmp-"+sym).Style(s.AlignSelf(s.Start), s.Height(22), s.Padding(0, 4), s.Gap(4), s.Align(s.Center), s.Radius(4)).
 		Label(lang.F("对比 %s", name))
 	if cs.Err != "" {
 		row.Tooltip(cs.Err)
@@ -633,4 +633,5 @@ func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries
 			}).Style(s.Margin(0, 4))
 		}
 	})
+	return row
 }
