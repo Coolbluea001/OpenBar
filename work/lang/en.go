@@ -2442,6 +2442,8 @@ var en = map[string]string{
 	"需要同一交易所的现货与永续成交": "Requires spot and perpetual trades from the same exchange",
 	"默认":    "Default",
 	"账户已移除": "Account removed",
+	"启动后改过脚本或参数，仍按启动时的运行；停止后重新启动才用新的": "The script or its inputs changed since the start; the run keeps those it started with until it is stopped and started again",
+	"「%s」%s": "%s: %s",
 	"策略指标已被删除或改为非策略，运行已暂停；请重新选择策略":      "The strategy indicator was deleted or changed to a non-strategy. Run paused; select a strategy again.",
 	"交易记录写入失败：%s；本次信号已暂存内存，写入恢复后会自动补齐。": "Order journal write failed: %s. Signals are held in memory and will be written once storage recovers.",
 	"选择 API 账户": "Select API account",
