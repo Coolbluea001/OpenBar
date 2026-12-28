@@ -29,6 +29,8 @@ Authorization: Bearer YOUR_LOCAL_API_KEY
 | --- | --- |
 | Chart state and bars | `chart_state`, `chart_bars`, `history_bars` |
 | Chart selection and settings | `chart_list`, `chart_update` |
+| Active chart and time in sight | `chart_select`, `chart_goto` |
+| Bar replay | `replay_start`, `replay_step`, `replay_state`, `replay_stop` |
 | Chart image and CSV | `chart_snapshot`, `chart_export` |
 | Market analysis | `footprint`, `gex_report`, `derivatives`, `liquidations`, `liquidation_levels` |
 | Pine scripts | `pine_read`, `pine_write` |
