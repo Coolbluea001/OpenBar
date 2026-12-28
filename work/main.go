@@ -28,7 +28,9 @@ func main() {
 	hideAppFiles()
 	file := settingsPath()
 	if file != "" {
-		vault = secret.System(filepath.Dir(file))
+		if vault = secret.System(filepath.Dir(file)); onDevice {
+			vault = secret.Memoize(deviceSecrets{})
+		}
 	}
 	// MyGo's updater asks GitHub with http.DefaultClient: the proxy for it too.
 	http.DefaultTransport.(*http.Transport).Proxy = market.Proxy

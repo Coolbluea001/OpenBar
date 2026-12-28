@@ -97,7 +97,7 @@ func (a *application) phoneHeader(t *ui.Theme, k palette, wide bool) {
 		more.Children(func() {
 			ui.Icon(phoneMoreIcon).Style(mygostyle.Width(20), mygostyle.Height(20), mygostyle.TextColor(t.Text))
 		})
-		more.PopoverMenuButton(a.phoneMoreMenu)
+		more.PopoverMenuButton(a.menu(a.phoneMoreMenu))
 	})
 }
 

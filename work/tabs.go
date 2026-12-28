@@ -445,10 +445,10 @@ func (a *application) tabButton(t *ui.Theme, k palette, i int, afterLit *ui.Sign
 	slot := ui.Box().Key(fmt.Sprintf("tab-%d", i)).Style(mygostyle.Width(width.Get), mygostyle.MinWidth(tabMinWidth), mygostyle.Shrink(1), mygostyle.Height(tabHeight), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("显示标签 %s", label)).
 		Tooltip(lang.T("点击换品种，拖动调整顺序，中键关闭")).Drag(tabDrag{i})
 	slot.OnDrop(func(got tabDrag, _ ui.Point) { a.moveTab(got.i, i) })
-	slot.ContextMenu(func(m *ui.Menu) {
+	slot.ContextMenu(a.menu(func(m *ui.Menu) {
 		m.Item(lang.T("移到新窗口")).ID("tab-window").OnClick(func() { a.post(func() { a.openTabInWindow(i) }) })
 		m.Item(lang.T("关闭标签")).ID("tab-close").Disabled(len(a.tabs) < 2).OnClick(func() { a.closeTab(i) })
-	})
+	}))
 	lit := ui.NewSignal(shown)
 	slot.Group().OnHover(func(over bool) { lit.Set(shown || over) })
 	if shown {

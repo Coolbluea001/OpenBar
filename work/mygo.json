@@ -5,6 +5,12 @@
   "out": "../outputs",
   "icon": "assets/icon-macos.png",
   "resources": ["../LICENSE", "../licenses"],
+  "android": {
+    "adaptiveIcon": {
+      "foreground": "assets/icon-android.png",
+      "background": "#25b981"
+    }
+  },
   "linux": {
     "comment": "Native desktop charting app, a TradingView alternative",
     "categories": ["Office", "Finance"],

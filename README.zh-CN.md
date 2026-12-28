@@ -430,6 +430,14 @@ iOS 图标不能透明、圆角由系统裁，要用铺满的那张；`mygo.json
 go run tools/macicon.go docs/icon-ios.svg work/assets/icon-ios.png
 ```
 
+### 构建安卓版
+
+需要 Android SDK、NDK 和 JDK 17 以上，`mygo doctor` 会检查。在 `work/` 里运行 `mygo build -platform android/arm64`，APK 在 `outputs/android/`。没有设 `android.keystore` 时用调试密钥签名，只适合自己装。安卓图标的前景图改了之后重新生成：
+
+```sh
+go run tools/macicon.go docs/icon-android.svg work/assets/icon-android.png
+```
+
 ### 发版流程
 
 使用 [`tools/release.go`](tools/release.go) 自动完成版本同步、Windows `.syso` 与 `Candle.exe` 转接程序构建、各平台并行 `mygo build`、DMG/ZIP/deb/rpm/PKGBUILD 打包和并发上传：

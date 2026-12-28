@@ -992,9 +992,9 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		// ContextMenu would open for a finger held too, which the crosshair
 		// is for: a trackpad's click opens it, by the pointer.
 		at := ui.Box().Key("chart-menu").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0), mygostyle.Width(1), mygostyle.Height(1), ui.LivePose(func() mygostyle.Transform { menuOpen.Get(); return mygostyle.Transform{X: hx, Y: hy} })).PassThrough(true)
-		at.PopoverMenuButton(menu, ui.PopoverMenuButtonOptions{Open: menuOpen})
+		at.PopoverMenuButton(a.menu(menu), ui.PopoverMenuButtonOptions{Open: menuOpen})
 	} else {
-		box.ContextMenu(menu)
+		box.ContextMenu(a.menu(menu))
 	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		a.on(cl, func() {

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -457,7 +456,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 			return market.CoinIcons(ctx, bin.HTTP, kept)
 		}, bin.Icon),
 		lang:   ownLanguage(),
-		mobile: runtime.GOOS == "ios" || runtime.GOOS == "android",
+		mobile: onDevice,
 		haptic: func() {},
 	}
 	// Read the clients at call time: tests and proxies can replace them after

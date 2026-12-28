@@ -614,7 +614,7 @@ func (a *application) toolControls(t *ui.Theme, k palette) {
 			favTip = "常用工具栏：隐藏"
 		}
 		fb := toolButton(t, k, "tool-favbar", "常用工具栏", starIcon, a.set.FavBar).Tooltip(lang.T(favTip) + "\n" + lang.T("右键可固定到顶栏"))
-		fb.ContextMenu(a.favPlaceMenu)
+		fb.ContextMenu(a.menu(a.favPlaceMenu))
 		fb.OnClick(func() {
 			a.set.FavBar = !a.set.FavBar
 			a.save()

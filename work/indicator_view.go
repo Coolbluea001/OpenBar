@@ -320,12 +320,12 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 		row.Drag(paneDrag{id}).Style(mygostyle.Cursor(mygostyle.CursorGrab)).Tooltip(lang.T("拖动可上下调整副图顺序"))
 	}
 	if kind.stacks() {
-		row.ContextMenu(func(m *ui.Menu) {
+		row.ContextMenu(a.menu(func(m *ui.Menu) {
 			a.on(owner, func() { a.stackMoveMenu(m, a.indicatorStack(), id, a.restackIndicator) })
 			m.Separator()
 			m.Item(lang.T("指标设置")).ID("settings").OnClick(func() { a.on(owner, func() { a.openIndicator(id) }) })
 			m.Item(lang.T("删除指标")).ID("delete").OnClick(func() { a.on(owner, func() { a.deleteIndicator(id) }) })
-		})
+		}))
 	}
 	hovered := a.legendHeld(k, row, fmt.Sprintf("ind-%d", id), ind.Hidden)
 	button := func(key, label string, icon *ui.SVG) ui.Element {
