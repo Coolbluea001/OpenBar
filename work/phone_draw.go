@@ -27,9 +27,19 @@ func (a *application) stopPhoneDraw() {
 	a.putDown()
 }
 
+// inking is whether a finger on the chart draws, so that resting before it
+// drags a line is no long press: a phone's drawing row is up, or a tablet has
+// a tool picked.
+func (a *application) inking() bool {
+	if a.phone {
+		return a.phoneDraw
+	}
+	return a.mobile && (a.tool != "" || a.creating != nil)
+}
+
 // reach is how much wider than a pointer's a drawing's hit area is.
 func (a *application) reach() float32 {
-	if a.phone {
+	if a.mobile {
 		return phoneReach
 	}
 	return 0

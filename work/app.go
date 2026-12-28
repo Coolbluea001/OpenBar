@@ -105,7 +105,7 @@ type application struct {
 	symSearch, symShown, symSearchCompare bool
 	exMenu                                bool    // the symbol search's menu of exchanges is open
 	winW                                  float32 // the window's width in the content's DIPs, as the last frame had it
-	mobile                                bool    // on iOS or Android
+	mobile                                bool    // on iOS or Android, taken in by finger
 	phone                                 bool    // the window is laid out as a phone's
 	phoneWatch                            bool    // a phone's screen shows the watchlist, not the chart
 	phoneDraw                             bool    // a phone's row of drawing tools is up

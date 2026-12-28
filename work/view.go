@@ -147,13 +147,18 @@ func (a *application) render() {
 	a.cell = a.activeCell()
 	a.syncBooks()
 	a.shortcuts()
-	layoutState := modelValue(a, func() tabSelection {
-		return tabSelection{a.set.Tab, a.maxed, a.set.Layout}
+	// Drawing builds the charts again, without the long press and the menu.
+	type charts struct {
+		tabSelection
+		inking bool
+	}
+	chartState := modelValue(a, func() charts {
+		return charts{tabSelection{a.set.Tab, a.maxed, a.set.Layout}, a.inking()}
 	})
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(func() mygostyle.Color { return paletteState.Get().bg })).Children(func() {
 		chart := func() {
 			sk.region(func(t *ui.Theme, k palette) {
-				ui.DynamicOn(layoutState.Get, func(_ tabSelection) {
+				ui.DynamicOn(chartState.Get, func(charts) {
 					a.chartArea(t, k)
 				})
 			})
@@ -881,8 +886,8 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			a.publishUI()
 		}
 	}
-	inking := a.phone && a.phoneDraw // a finger resting before it drags a line is no long press
-	if a.phone && !inking {
+	inking := a.inking()
+	if a.mobile && !inking {
 		// As TradingView's app: a finger held still puts the crosshair up,
 		// which the finger then moves without panning, until a tap.
 		box.OnLongPress(func() {
@@ -1673,9 +1678,14 @@ func (a *application) foldWatch(folded bool) {
 }
 
 // watchWidth is the watchlist's column as wide as the settings have it, but
-// narrower where the window would leave the charts less than chartMinW.
+// narrower where the window would leave the charts less than chartMinW. Until
+// it is dragged, a tablet held upright has it take a third or so of its width.
 func (a *application) watchWidth() float32 {
-	return min(max(float32(cmp.Or(a.set.Chart.WatchW, watchW)), watchMinW), a.watchMaxWidth())
+	w := float32(cmp.Or(a.set.Chart.WatchW, watchW))
+	if a.mobile && w == watchW {
+		w = min(w, a.winW*0.35)
+	}
+	return min(max(w, watchMinW), a.watchMaxWidth())
 }
 
 func (a *application) watchMaxWidth() float32 {

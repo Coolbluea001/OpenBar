@@ -26,7 +26,6 @@ func (a *application) onPhone(size ui.Size) bool {
 }
 
 func (a *application) phoneShell(sk skin, chart func()) {
-	// Drawing builds the chart again, without the long press and the menu.
 	type screen struct{ watch, wide, draw bool }
 	shown := modelValue(a, func() screen { return screen{a.phoneWatch, a.winW >= phoneSide, a.phoneDraw} })
 	ui.DynamicOn(shown.Get, func(s screen) {

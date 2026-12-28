@@ -573,7 +573,7 @@ func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries
 	if cs.Err != "" {
 		row.Tooltip(cs.Err)
 	}
-	hovered := owner.legendHover(row, "cmp-"+sym)
+	hovered := a.legendHeld(k, row, "cmp-"+sym, cs.Hidden)
 	row.Style(s.Hover(s.Background(a.set.Chart.Background.or(k.bg)), s.BorderWidth(1), s.BorderColor(k.line)))
 	row.Children(func() {
 		col := cs.color()
@@ -585,17 +585,17 @@ func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries
 		fixedText(ui.Span{Text: name, Style: s.Of(s.FontSize(12), s.FontWeight(500), s.TextColor(nameCol))}).Style(s.Margin(s.Pad(0, 2, 0, 0).Logical()))
 		ui.Show(func() bool { return hovered.Get() || cs.Hidden }, func() {
 			if cs.Hidden {
-				legendButton(t, k, "cmp-eye-"+sym, "显示对比", eyeOffIcon).OnClick(func() {
+				a.legendRowButton(t, k, "cmp-eye-"+sym, "显示对比", eyeOffIcon).OnClick(func() {
 					a.on(owner, func() { a.toggleCompare(sym) })
 				})
 			} else {
-				legendButton(t, k, "cmp-eye-"+sym, "隐藏对比", eyeIcon).OnClick(func() {
+				a.legendRowButton(t, k, "cmp-eye-"+sym, "隐藏对比", eyeIcon).OnClick(func() {
 					a.on(owner, func() { a.toggleCompare(sym) })
 				})
 			}
 		})
 		ui.Show(hovered, func() {
-			legendButton(t, k, "cmp-del-"+sym, "移除对比", trashIcon).OnClick(func() {
+			a.legendRowButton(t, k, "cmp-del-"+sym, "移除对比", trashIcon).OnClick(func() {
 				a.on(owner, func() { a.removeCompare(sym) })
 			})
 		})

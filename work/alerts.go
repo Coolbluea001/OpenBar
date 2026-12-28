@@ -711,7 +711,7 @@ func (a *application) openAlerts(price float64) {
 	}
 	a.alertsOpen = true
 	f := a.af
-	a.af = alertForm{symbol: a.symbol, target: "price", cond: cmp.Or(crossingOf(f.cond), "cross"), repeat: f.repeat, price: text, focus: !a.phone,
+	a.af = alertForm{symbol: a.symbol, target: "price", cond: cmp.Or(crossingOf(f.cond), "cross"), repeat: f.repeat, price: text, focus: !a.mobile,
 		noToast: f.noToast, noDesktop: f.noDesktop, hook: f.hook, webhook: f.webhook}
 }
 
@@ -721,7 +721,7 @@ func (a *application) editAlert(al priceAlert) {
 	f := a.af
 	a.af = alertForm{symbol: cmp.Or(al.Symbol, a.symbol), list: al.List, target: "price", cond: cmp.Or(al.Cond, "cross"), repeat: !al.Once, note: al.Note,
 		noToast: al.NoToast, noDesktop: al.NoDesktop, hook: al.Webhook != "", webhook: cmp.Or(al.Webhook, f.webhook),
-		editID: al.ID, focus: !a.phone, ands: a.andForms(al)}
+		editID: al.ID, focus: !a.mobile, ands: a.andForms(al)}
 	if al.ExpiresAt > 0 {
 		a.af.expiry = "keep"
 	}
@@ -874,14 +874,21 @@ func (a *application) alertsDialog(t *ui.Theme, k palette) {
 		}
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
 			closeAlerts := func() { a.alertsOpen = false; a.publishUI() }
-			if !a.phone {
+			if a.phone {
+				phoneDialogHeader(t, k, "价格警报", "关闭警报", closeAlerts)
+			} else {
 				dialogHeader(t, k, "价格警报", "关闭警报", closeAlerts)
+			}
+			if !a.mobile {
 				parts()
 				return
 			}
-			phoneDialogHeader(t, k, "价格警报", "关闭警报", closeAlerts)
-			// The system suspends a phone's app out of sight, its prices with it.
+			// The system suspends a phone's or tablet's app out of sight, its prices with it.
 			ui.Text(lang.T("OpenBar 只在打开时盯价：切到后台或锁屏后不会提醒。")).Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(8, 16), mygostyle.FontSize(12), mygostyle.TextColor(k.amber), mygostyle.Background(k.amber.Alpha(0.12)))
+			if !a.phone {
+				parts()
+				return
+			}
 			// The form is taller than a phone on its side: it scrolls, the list with it.
 			ui.ScrollView().Key("alert-page").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true)).Children(parts)
@@ -1151,9 +1158,9 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 			toastValue := ui.NewSignal(!f.noToast)
 			finger(ui.Checkbox(toastValue, lang.T("弹出提示")).OnChange(func() { f.noToast = !toastValue.Peek() }).Key("alert-toast").Style(mygostyle.NoShrink(true)))
 
-			// A phone's app has no desktop: it posts the system's notification.
+			// A phone or tablet has no desktop: it posts the system's notification.
 			system := "桌面通知"
-			if a.phone {
+			if a.mobile {
 				system = "系统通知"
 			}
 			desktopValue := ui.NewSignal(!f.noDesktop)
@@ -1345,7 +1352,7 @@ func (a *application) alertList(t *ui.Theme, k palette, f *alertForm) {
 	})
 	if len(shown) == 0 {
 		hint := "还没有警报。在价格轴上点 ⊕，或在上面填好价格创建一个"
-		if a.phone {
+		if a.mobile {
 			hint = "还没有警报。长按图表后点 ⊕，或在上面填好价格创建一个"
 		}
 		ui.Text(lang.T(hint)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(12, 20))

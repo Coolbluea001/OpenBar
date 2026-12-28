@@ -39,7 +39,7 @@ var replaySpeeds = []float64{0.5, 1, 2, 5, 10}
 // new bar is picked during a replay, whose cut stays till one is.
 type replayState struct {
 	picking bool         // the next click on the chart picks the bar to cut at
-	pickAt  int64        // on a phone, the time of the bar a tap has marked to cut at, 0 for none
+	pickAt  int64        // by finger, the time of the bar a tap has marked to cut at, 0 for none
 	active  bool         // the chart shows full up to cut
 	playing bool         // stepping on by itself, at speed
 	full    []market.Bar // every bar: the live ones go on here
@@ -123,7 +123,7 @@ func (a *application) startPicking() {
 	a.clearRuler()
 	a.tool, a.creating, a.textMenu, a.brushMenu, a.fibMenu, a.shapeMenu = "", nil, false, false, false, false
 	r.picking, r.playing, r.menu, r.pickAt = true, false, false, 0
-	a.cell.tracking = false // a phone's finger marks the cut now
+	a.cell.tracking = false // a finger marks the cut now
 	if r.active {           // the bars past the cut come back to pick from, those in sight staying
 		a.bars = slices.Clone(r.full)
 		a.view.offset -= float32(len(r.full) - 1 - r.cut)
@@ -145,11 +145,11 @@ func (a *application) cancelPicking() {
 }
 
 // pickInput is the pointer on the plot while picking the bar to replay
-// from, and reports whether it took ev. A click cuts there. On a phone,
-// where a finger has no hover to preview the cut with, a tap only marks the
+// from, and reports whether it took ev. A click cuts there. On a phone or
+// tablet, where a finger has no hover to preview the cut with, a tap only marks the
 // bar, for the replay's bar to cut at, and a drag pans as ever.
 func (a *application) pickInput(ev ui.PointerEvent) bool {
-	if !a.phone {
+	if !a.mobile {
 		if ev.Kind != ui.PointerPress || ev.Button != 0 {
 			return false
 		}
@@ -165,7 +165,7 @@ func (a *application) pickInput(ev ui.PointerEvent) bool {
 	return true
 }
 
-// markPick marks the bar at x for a phone's replay to cut at, the newest
+// markPick marks the bar at x for a finger's replay to cut at, the newest
 // but one at most, as cutAt does.
 func (a *application) markPick(x float32) {
 	bars, _ := a.displayBars()
@@ -843,7 +843,7 @@ func (a *application) replayButton(t *ui.Theme, k palette) {
 }
 
 // drawPicking, while a bar is being picked, washes out the bars past the
-// one under the pointer, or on a phone the one marked, as they would be
+// one under the pointer, or the one a finger marked, as they would be
 // hidden, and marks the cut with a line down the chart and, on the time
 // axis, its time by a pair of scissors.
 func (a *application) drawPicking(p *ui.Painter, plot ui.Rect, bottom float32, v view, k palette, size float32, hx, hy float32, over bool) {
@@ -853,7 +853,7 @@ func (a *application) drawPicking(p *ui.Painter, plot ui.Rect, bottom float32, v
 		return
 	}
 	i, ok := a.replay.pickedBar(bars)
-	if !a.phone {
+	if !a.mobile {
 		if ok = over && hx >= 0 && hx < plot.W && hy >= 0 && plot.Y+hy < bottom; ok {
 			i = min(a.hoverBar(hx, hy, over), n-2)
 		}
@@ -1020,10 +1020,19 @@ func (a *application) replayBar(t *ui.Theme, k palette, width float32) {
 			grip()
 			if r.picking {
 				ui.Icon(scissorIcon).Style(mygostyle.Width(16), mygostyle.Height(16), mygostyle.TextColor(k.accent), mygostyle.Margin(mygostyle.Pad(0, 4, 0, 6).Logical()))
-				ui.Text(lang.T("点击一根 K 线开始回放")).Style(mygostyle.FontSize(13), mygostyle.SingleLine(true), mygostyle.Margin(mygostyle.Pad(0, 8, 0, 0).Logical()))
+				said := "点击一根 K 线开始回放"
+				if a.mobile {
+					said = "点一下 K 线选起点"
+				}
+				ui.Text(lang.T(said)).Style(mygostyle.FontSize(13), mygostyle.SingleLine(true), mygostyle.Margin(mygostyle.Pad(0, 8, 0, 0).Logical()))
 				ui.Button(lang.T("取消")).Key("replay-cancel").Label(lang.T("取消选择回放起点")).OnClick(func() {
 					a.on(owner, a.cancelPicking)
 				})
+				if a.mobile {
+					ui.PrimaryButton(lang.T("开始回放")).Key("replay-start").Label(lang.T("开始回放")).Disabled(r.pickAt == 0).Style(mygostyle.Margin(0, 4)).OnClick(func() {
+						a.on(owner, a.cutPicked)
+					})
+				}
 				return
 			}
 			compact := width < 760

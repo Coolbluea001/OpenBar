@@ -42,7 +42,7 @@ func (a *application) legendReadout(read func(int) []ui.Span) ui.Element {
 		cl.dataRevision.Get()
 		i := cl.hoveredBar.Get()
 		a.on(cl, func() { out = read(i) })
-		if a.phone { // wrapped, a name stays with its value
+		if a.mobile { // wrapped, a name stays with its value
 			for j, sp := range out {
 				if name, ok := strings.CutSuffix(sp.Text, " "); ok && !strings.HasSuffix(name, " ") {
 					out[j].Text = name + "\u00a0"
@@ -51,8 +51,8 @@ func (a *application) legendReadout(read func(int) []ui.Span) ui.Element {
 		}
 		return
 	}, nil)
-	wrap := float32(0) // one line, but a phone's chart is narrower than the values
-	if a.phone {
+	wrap := float32(0) // one line, but a phone's or tablet's chart may be narrower than the values
+	if a.mobile {
 		wrap = max(cl.chartEl.Size().Peek().Width-axisW-18, 0)
 	}
 	size := ui.Current().ShapeRichText(spans.Peek(), mygostyle.Attr{}, wrap)
@@ -128,7 +128,7 @@ func (a *application) indicatorsButton(t *ui.Theme, k palette) {
 		}
 	})
 	b.OnClick(func() {
-		a.indList, a.indFocus, a.indQuery = true, !a.phone, "" // a phone's keyboard would cover half the list
+		a.indList, a.indFocus, a.indQuery = true, !a.mobile, "" // the screen's keyboard would cover half the list
 		a.publishUI()
 	})
 }
@@ -325,29 +325,9 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			m.Item(lang.T("删除指标")).ID("delete").OnClick(func() { a.on(owner, func() { a.deleteIndicator(id) }) })
 		})
 	}
-	var hovered *ui.Signal[bool]
-	if a.phone { // a finger hovers nothing: a tap holds the buttons out, a finger's size
-		hovered = owner.legendTap(row, fmt.Sprintf("ind-%d", id))
-		row.Style(mygostyle.Height(func() float32 {
-			if hovered.Get() || ind.Hidden {
-				return 36
-			}
-			return 22
-		}), mygostyle.Background(func() mygostyle.Color {
-			if hovered.Get() { // over the candles the buttons would be lost
-				return a.set.Chart.Background.or(k.bg)
-			}
-			return k.bg.Alpha(0)
-		}))
-	} else {
-		hovered = owner.legendHover(row, fmt.Sprintf("ind-%d", id))
-	}
+	hovered := a.legendHeld(k, row, fmt.Sprintf("ind-%d", id), ind.Hidden)
 	button := func(key, label string, icon *ui.SVG) ui.Element {
-		b := legendButton(t, k, key, label, icon)
-		if a.phone {
-			b.Style(mygostyle.Width(36), mygostyle.Height(36))
-		}
-		return b
+		return a.legendRowButton(t, k, key, label, icon)
 	}
 	row.Style(mygostyle.Hover(mygostyle.Background(a.set.Chart.Background.or(k.bg)), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)))
 	row.Children(func() {
@@ -550,7 +530,39 @@ func (a *application) legendFold(t *ui.Theme, k palette, n int) {
 	})
 }
 
-// legendTap is legendHover on a phone: whether a tap on row, the legend's row
+// legendHeld is whether row, the legend's row key, has its buttons out: under
+// the pointer, or as a finger hovers nothing, by a tap, the row then as high
+// as they are. A hidden row always shows one.
+func (a *application) legendHeld(k palette, row ui.Element, key string, hidden bool) *ui.Signal[bool] {
+	if !a.mobile {
+		return a.cell.legendHover(row, key)
+	}
+	open := a.cell.legendTap(row, key)
+	row.Style(mygostyle.Height(func() float32 {
+		if open.Get() || hidden {
+			return 36
+		}
+		return 22
+	}), mygostyle.Background(func() mygostyle.Color {
+		if open.Get() { // over the candles the buttons would be lost
+			return a.set.Chart.Background.or(k.bg)
+		}
+		return k.bg.Alpha(0)
+	}))
+	return open
+}
+
+// legendRowButton is legendButton on such a row, a finger's size where one
+// takes it.
+func (a *application) legendRowButton(t *ui.Theme, k palette, key, label string, icon *ui.SVG) ui.Element {
+	b := legendButton(t, k, key, label, icon)
+	if a.mobile {
+		b.Style(mygostyle.Width(36), mygostyle.Height(36))
+	}
+	return b
+}
+
+// legendTap is legendHover by finger: whether a tap on row, the legend's row
 // key, has opened it; another closes it.
 func (cl *cell) legendTap(row ui.Element, key string) *ui.Signal[bool] {
 	open := ui.NewSignal(cl.legendRow == key)
