@@ -257,6 +257,7 @@ type glide struct {
 	pan  float32
 	at   time.Time
 	last view
+	tau  time.Duration // how a chart flung slows; 0 for a wheel's notches, glideTau
 }
 
 const glideTau = 45 * time.Millisecond

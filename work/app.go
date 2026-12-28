@@ -384,6 +384,7 @@ type application struct {
 	// a PNG put on the clipboard, and files saved where the user picks, name
 	// suggested ("" when canceled). The tests keep them in.
 	notifyDesktop func(title, body string)
+	haptic        func() // the tick of a finger held
 	copyText      func(text string)
 	copyImage     func(png []byte) error
 	saveImage     func(name string, png []byte) (string, error)
@@ -453,6 +454,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		}, bin.Icon),
 		lang:   ownLanguage(),
 		mobile: runtime.GOOS == "ios" || runtime.GOOS == "android",
+		haptic: func() {},
 	}
 	// Read the clients at call time: tests and proxies can replace them after
 	// the application is built.

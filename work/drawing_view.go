@@ -346,6 +346,14 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 		d, h := a.hitDrawing(m, ev.X, ev.Y)
 		justDrawn := d != nil && d.ID == a.justDrawn
 		a.justDrawn = 0
+		// A finger panning lands on drawings: it drags the one selected only,
+		// and a tap selects.
+		if a.mobile && ev.Pointer == ui.PointerTouch && ev.Clicks < 2 && (d == nil || d.ID != a.sel) {
+			if d != nil {
+				a.tapped = d.ID
+			}
+			return false
+		}
 		if d == nil {
 			a.sel = 0
 			return false

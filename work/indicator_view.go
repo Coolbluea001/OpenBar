@@ -1100,7 +1100,7 @@ func (a *application) kindRow(t *ui.Theme, k palette, kind *indKind, selected, m
 
 	row.Children(func() {
 		fav := slices.Contains(a.set.FavKinds, kind.key)
-		ui.Show(func() bool { return fav || hovered.Get() }, func() {
+		ui.Show(func() bool { return fav || a.mobile || hovered.Get() }, func() { // no finger hovers
 			label, icon, ink := lang.F("收藏 %s", listName), starIcon, t.TextMuted
 			if fav {
 				label, icon, ink = lang.F("取消收藏 %s", listName), starFillIcon, k.amber

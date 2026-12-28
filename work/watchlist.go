@@ -705,6 +705,9 @@ func (a *application) watchlistRows(t *ui.Theme, k palette, cols int, nums []sho
 		ui.Text(func() string {
 			a.watchRevision.Get()
 			if a.set.FlagFilter != "" {
+				if a.mobile {
+					return lang.T("没有带这种旗标的品种：长按一行，给它加上旗标")
+				}
 				return lang.T("没有带这种旗标的品种：右键一行，或点它左边，给它加上旗标")
 			}
 			return lang.T("在上面搜索币、期货或美股，点一下就会加进来")
@@ -1109,7 +1112,7 @@ func (a *application) watchDetail(t *ui.Theme, k palette) {
 				})
 			})
 			// Last, over what it covers: the top edge, dragged.
-			grip := ui.Box().Key("detail-grip").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Top(0), mygostyle.Height(5), mygostyle.Cursor(mygostyle.CursorResizeRow)).
+			grip := ui.Box().Key("detail-grip").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Right(0), mygostyle.Top(0), mygostyle.Height(a.gripW(5)), mygostyle.Cursor(mygostyle.CursorResizeRow)).
 				Label(lang.T("拖动调整商品详情的高度"))
 			grip.Draw(func(p *ui.Painter, r ui.Rect) {
 				if p.Hovered() || p.Pressed() {

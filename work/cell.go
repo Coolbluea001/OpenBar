@@ -23,7 +23,8 @@ type cell struct {
 	hoveredBar                   *ui.Signal[int]
 	dataRevision, legendRevision *ui.Signal[uint64]
 	legendRow                    string   // the legend row under the pointer, by its key
-	tracking                     bool     // a phone's crosshair, moved by a finger
+	tracking                     bool     // the crosshair is up for a finger to move
+	tapped                       int64    // the drawing under a finger, selected if it lifts there
 	legendPointer                ui.Point // where in the window it was last there
 	// The chart. gen counts the symbol and interval switches: an answer for
 	// an earlier one arrives with an older gen and is dropped.

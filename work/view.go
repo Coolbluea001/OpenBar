@@ -148,18 +148,13 @@ func (a *application) render() {
 	a.cell = a.activeCell()
 	a.syncBooks()
 	a.shortcuts()
-	// Drawing builds the charts again, without the long press and the menu.
-	type charts struct {
-		tabSelection
-		inking bool
-	}
-	chartState := modelValue(a, func() charts {
-		return charts{tabSelection{a.set.Tab, a.maxed, a.set.Layout}, a.inking()}
+	layoutState := modelValue(a, func() tabSelection {
+		return tabSelection{a.set.Tab, a.maxed, a.set.Layout}
 	})
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(func() mygostyle.Color { return paletteState.Get().bg })).Children(func() {
 		chart := func() {
 			sk.region(func(t *ui.Theme, k palette) {
-				ui.DynamicOn(chartState.Get, func(charts) {
+				ui.DynamicOn(layoutState.Get, func(_ tabSelection) {
 					a.chartArea(t, k)
 				})
 			})
@@ -862,7 +857,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				}
 			}
 			cursorShape.Set(cursor)
-			nearAxis.Set(over && hx > a.plotW)
+			nearAxis.Set(over && hx > a.plotW || a.mobile && a.scale.manual) // no finger hovers for 自动
 			left := (a.plotW - zoomBarW) / 2
 			bottom := a.boxH - zoomBarB
 			nearZoom.Set(over && a.plotW >= zoomBarW+8 && hx >= left-zoomBarSlack && hx <= left+zoomBarW+zoomBarSlack && hy >= bottom-zoomChip-zoomBarSlack && hy <= bottom+zoomBarSlack)
@@ -887,28 +882,23 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			a.publishUI()
 		}
 	}
-	inking := a.inking()
-	if a.mobile && !inking {
-		// As TradingView's app: a finger held still puts the crosshair up,
-		// which the finger then moves without panning, until a tap.
-		box.OnLongPress(func() {
-			cl.tracking, over = true, true
-			a.on(cl, func() {
-				if a.replay.picking {
-					a.markPick(hx)
-				}
-			})
-			refreshPointer()
-			box.Repaint()
-		})
-	}
+	hand := &chartFingers{a: a, cl: cl, c: ui.Current(), hx: &hx, hy: &hy, over: &over, redraw: func(was view) {
+		viewChanged(was)
+		refreshPointer()
+		box.Repaint()
+	}}
+	ui.OnCleanup(hand.endHold)
+	menuOpen := ui.NewSignal(false)
 	box.Style(mygostyle.Cursor(cursorShape)).OnHover(func(in bool) {
-		over = in || cl.tracking
+		over = in && !(a.mobile && hand.pinching()) || cl.tracking
 		if in {
 			cl.legendRow = ""
 		}
 		refreshPointer()
 	}).OnPointerMove(func(x, y float32) {
+		if a.mobile && (cl.tracking || hand.pinching()) {
+			return
+		}
 		r := box.Bounds()
 		hx, hy, over = x, y, x >= 0 && y >= 0 && x < r.W && y < r.H
 		a.on(cl, func() {
@@ -916,26 +906,15 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		})
 		refreshPointer()
 	}).OnPointer(func(ev ui.PointerEvent) {
+		if a.mobile && hand.pointer(ev) {
+			return
+		}
 		hx, hy = ev.X, ev.Y
 		r := box.Bounds()
 		over = hx >= 0 && hy >= 0 && hx < r.W && hy < r.H
-		if cl.tracking {
-			switch ev.Kind {
-			case ui.PointerPress:
-				a.pressX, a.pressY = ev.X, ev.Y
-			case ui.PointerRelease:
-				if math.Hypot(float64(ev.X-a.pressX), float64(ev.Y-a.pressY)) <= 3 {
-					cl.tracking, over = false, false
-				}
-			}
-			a.on(cl, func() {
-				if a.replay.picking { // the cut goes where the crosshair does
-					a.markPick(hx)
-				}
-			})
-			refreshPointer()
-			box.Repaint()
-			return
+		cl.tracking = false // a trackpad's pointer has the crosshair
+		if a.mobile && ev.Kind == ui.PointerPress && ev.Button == 1 {
+			menuOpen.Set(true)
 		}
 		a.on(cl, func() {
 			if ev.Kind == ui.PointerPress {
@@ -955,6 +934,10 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		})
 		refreshPointer()
 	}).OnPinch(func(p ui.Pinch) {
+		if a.mobile {
+			hand.pinch(p)
+			return
+		}
 		if p.Scale <= 0 || p.Scale == 1 {
 			return
 		}
@@ -974,28 +957,34 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			return took
 		})
 	})
-	if !inking {
-		box.ContextMenu(func(m *ui.Menu) {
-			// While drawing or measuring, a right-click only goes back to the
-			// cursor, as in TradingView: a menu left empty does not open.
-			if a.tool != "" || cl.creating != nil || cl.ruler.state == rulerFollows {
-				a.on(cl, a.putDown)
-				refreshPointer()
-				box.Repaint()
-				return
+	menu := func(m *ui.Menu) {
+		// While drawing or measuring, a right-click only goes back to the
+		// cursor, as in TradingView: a menu left empty does not open.
+		if a.tool != "" || cl.creating != nil || cl.ruler.state == rulerFollows {
+			a.on(cl, a.putDown)
+			refreshPointer()
+			box.Repaint()
+			return
+		}
+		a.on(cl, func() {
+			price := math.NaN()
+			a.menuDrawing = 0
+			if hx >= 0 && hy >= 0 && hx < a.plotW && hy < a.plotH && a.shown.hi > a.shown.lo {
+				price = a.roundPrice(a.symbol, a.shown.at(hy, a.axis))
 			}
-			a.on(cl, func() {
-				price := math.NaN()
-				a.menuDrawing = 0
-				if hx >= 0 && hy >= 0 && hx < a.plotW && hy < a.plotH && a.shown.hi > a.shown.lo {
-					price = a.roundPrice(a.symbol, a.shown.at(hy, a.axis))
-				}
-				if d, _ := a.drawingAt(hx, hy); d != nil {
-					a.menuDrawing, a.sel = d.ID, d.ID
-				}
-				a.chartMenu(m, price, hx, hy)
-			})
+			if d, _ := a.drawingAt(hx, hy); d != nil {
+				a.menuDrawing, a.sel = d.ID, d.ID
+			}
+			a.chartMenu(m, price, hx, hy)
 		})
+	}
+	if a.mobile {
+		// ContextMenu would open for a finger held too, which the crosshair
+		// is for: a trackpad's click opens it, by the pointer.
+		at := ui.Box().Key("chart-menu").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0), mygostyle.Width(1), mygostyle.Height(1), ui.LivePose(func() mygostyle.Transform { menuOpen.Get(); return mygostyle.Transform{X: hx, Y: hy} })).PassThrough(true)
+		at.PopoverMenuButton(menu, ui.PopoverMenuButtonOptions{Open: menuOpen})
+	} else {
+		box.ContextMenu(menu)
 	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		a.on(cl, func() {
@@ -1584,7 +1573,7 @@ func (a *application) chartZoom(x, y float32, f float64) bool {
 // dx, added to what the glide has still to do unless the view moved since.
 func (a *application) wheel(f float64, x, dx float32, at time.Time) {
 	g := &a.glide
-	if !g.moving() || a.view != g.last {
+	if !g.moving() || a.view != g.last || g.tau != 0 {
 		*g = glide{at: at}
 	}
 	g.zoom, g.x, g.pan, g.last = g.zoom+math.Log(f), x, g.pan+dx, a.view
@@ -1604,8 +1593,9 @@ func (a *application) glideStep(now time.Time, still bool) bool {
 		*g = glide{}
 		return false
 	}
-	k := 1 - math.Exp(-float64(max(now.Sub(g.at), 0))/float64(glideTau))
-	done := still || math.Abs(g.zoom*(1-k)) < 1e-3 && math.Abs(float64(g.pan)*(1-k)) < 0.25
+	k := 1 - math.Exp(-float64(max(now.Sub(g.at), 0))/float64(cmp.Or(g.tau, glideTau)))
+	// Less motion keeps the fling: the user threw it.
+	done := still && g.tau == 0 || math.Abs(g.zoom*(1-k)) < 1e-3 && math.Abs(float64(g.pan)*(1-k)) < 0.25
 	if done {
 		k = 1
 	}
@@ -1706,7 +1696,7 @@ func (a *application) watchMaxWidth() float32 {
 // watchSplitter is the column's edge by the charts, dragged to make it wider or
 // narrower, as TradingView's.
 func (a *application) watchSplitter(k palette, w *ui.Signal[float32]) {
-	grip := ui.Box().Key("watch-splitter").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.InsetStart(0), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Width(5), mygostyle.Cursor(mygostyle.CursorResizeColumn)).
+	grip := ui.Box().Key("watch-splitter").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.InsetStart(0), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Width(a.gripW(5)), mygostyle.Cursor(mygostyle.CursorResizeColumn)).
 		Label(lang.T("拖动调整自选列表的宽度"))
 	grip.Draw(func(p *ui.Painter, r ui.Rect) {
 		if p.Hovered() || p.Pressed() {
@@ -1741,7 +1731,7 @@ func (a *application) watchBandView(t *ui.Theme, k palette) {
 	band := ui.Column().Key("watch-band").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(h), mygostyle.NoShrink(true))
 	ui.Watch(band.Size().Get, func(_, _ ui.Size) { a.watchBand = band.Bounds() })
 	band.Children(func() {
-		grip := ui.Box().Key("watch-grip").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(5), mygostyle.NoShrink(true), mygostyle.Cursor(mygostyle.CursorResizeRow)).
+		grip := ui.Box().Key("watch-grip").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(a.gripW(5)), mygostyle.NoShrink(true), mygostyle.Cursor(mygostyle.CursorResizeRow)).
 			Label(lang.T("拖动调整自选列表的高度"))
 		grip.Draw(func(p *ui.Painter, r ui.Rect) {
 			edge := k.line
