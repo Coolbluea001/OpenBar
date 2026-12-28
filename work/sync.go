@@ -29,8 +29,8 @@ import (
 // when it last changed. A machine merges the folder's items with its own, the
 // later of each winning, so that what two machines change apart is kept from
 // both. An item deleted leaves its stamp behind, for the others to delete it
-// too. The charts open, the windows, the accounts and what machineOwn lists
-// stay each machine's own.
+// too. The charts open and the windows stay each machine's own; the accounts
+// too, unless the user sets a sync password: see sync_secrets.go.
 
 // syncItem is one item: its value, none once deleted, and when it changed,
 // in Unix ms.
@@ -57,6 +57,10 @@ type syncDoc struct {
 type syncState struct {
 	syncDoc
 	Held map[string]string `json:"held"`
+	// Key is the ID of the key HeldSecrets and Seen are of: see secretSums.
+	Key         string            `json:"key,omitempty"`
+	HeldSecrets map[string]string `json:"heldSecrets,omitempty"`
+	Seen        map[string]string `json:"seen,omitempty"`
 }
 
 const syncFile, syncStateFile, syncVersion = "OpenBar-sync.json", "OpenBar-sync-state.json", 2
@@ -78,6 +82,14 @@ type syncer struct {
 	mod      time.Time                                      // the folder's file as last merged
 	state    *syncState                                     // as last saved, nil until read
 	err      string                                         // why the folder does not sync
+
+	key      *syncVault // what the accounts are sealed with, once keyRead
+	keyRead  bool
+	newKey   bool // key was made here, to tell the folder
+	deriving bool // from a password typed
+	keyForm  bool // a new password is being typed over the one there is
+	keyErr   string
+	keyNote  string
 }
 
 // syncFolder shares only the last observed timestamp with the polling goroutine.
@@ -296,11 +308,12 @@ func withSynced(s settings, items map[string]syncItem) (settings, error) {
 			}
 		}
 	}
-	keepWebhooks(s.Alerts, own.Alerts)
-	for i := range s.Alerts {
+	for i := range s.Alerts { // what this machine's have beside the items
 		al := &s.Alerts[i]
-		if j := slices.IndexFunc(own.Alerts, func(o priceAlert) bool { return o.ID == al.ID && o.Symbol == al.Symbol }); j >= 0 {
-			al.LastBarT, al.Met, al.WebhookErr = own.Alerts[j].LastBarT, own.Alerts[j].Met, own.Alerts[j].WebhookErr
+		if j := slices.IndexFunc(own.Alerts, func(o priceAlert) bool { return o.ID == al.ID }); j >= 0 {
+			o := own.Alerts[j]
+			al.LastBarT, al.Met, al.Webhook, al.WebhookErr = o.LastBarT, o.Met, o.Webhook, o.WebhookErr
+			al.NoToast = al.NoToast || al.NoDesktop && hookOnly(o)
 		}
 	}
 
@@ -526,7 +539,7 @@ func (a *application) lastSync() *syncState {
 // syncBusy is whether the user is in the middle of something a change from
 // another machine would pull from under them.
 func (a *application) syncBusy() bool {
-	return a.modalOpen() || a.typing() || a.drag != dragNone || a.creating != nil
+	return a.modalOpen() || a.typing() || a.trading.Busy || a.autoWriteBusy() || a.drag != dragNone || a.creating != nil
 }
 
 // chooseSyncDir syncs the setup through dir. What a folder already holds,
@@ -565,6 +578,9 @@ func (a *application) chooseSyncDir(dir string) {
 		a.closeSettings(false)
 	}
 	a.takeSynced(dir, mod, data)
+	if a.syncLockNow() == syncLocked {
+		defer a.notify(lang.T("账号和密钥已加密，在「设置 › 同步」输入同步密码后才会同步过来"), "")
+	}
 	if a.syncer.err != "" {
 		a.notify(a.syncer.err, "")
 	} else if backup != "" {
@@ -578,6 +594,8 @@ func (a *application) stopSync() {
 	a.set.SyncDir, a.set.SyncAt = "", time.Time{}
 	a.updateSyncWatch()
 	a.syncer.err, a.syncer.state, a.syncer.mod = "", nil, time.Time{}
+	a.syncer.newKey, a.syncer.keyForm, a.syncer.keyErr, a.syncer.keyNote = false, false, "", ""
+	a.keepSyncKey(nil)
 	if path := a.syncStatePath(); path != "" {
 		os.Remove(path)
 	}
@@ -681,8 +699,8 @@ func (a *application) pullSync() {
 
 // takeSynced merges data, the file dir holds as of mod, nil for none, with
 // the setup, and writes the folder what it lacks. A change from another
-// machine waits while the user is busy: mod stays unseen, and the next look
-// comes back to it.
+// machine waits while the user is busy: the file counts as unseen, and the
+// next look comes back to it.
 func (a *application) takeSynced(dir string, mod time.Time, data []byte) {
 	defer a.updateSyncWatch()
 	var theirs syncDoc
@@ -697,6 +715,7 @@ func (a *application) takeSynced(dir string, mod time.Time, data []byte) {
 	last := a.lastSync()
 	if last == nil && len(theirs.Items) > 0 {
 		if a.syncBusy() {
+			a.syncer.mod = time.Time{}
 			return
 		}
 		if a.set.SyncAt.IsZero() {
@@ -724,14 +743,37 @@ func (a *application) takeSynced(dir string, mod time.Time, data []byte) {
 			take = take || !bytes.Equal(it.V, mine[key].V)
 		}
 	}
-	if take {
-		if a.syncBusy() {
-			return
+	key := a.syncKey()
+	if key != nil {
+		if info, ok := keyInfoOf(merged); !ok || a.syncer.newKey && info.ID != key.Info.ID {
+			v, _ := json.Marshal(key.Info)
+			merged[keyItem] = syncItem{v, max(time.Now().UnixMilli(), merged[keyItem].T+1)}
+		} else if info.ID != key.Info.ID {
+			key = nil // another machine changed the password
 		}
+	}
+	var want map[string][]byte
+	if key != nil {
+		want = a.mergeSecrets(key, last, merged)
+	}
+	if (take || len(want) > 0) && a.syncBusy() {
+		a.syncer.mod = time.Time{}
+		return
+	}
+	if take {
 		if err := a.applySynced(merged); err != nil {
 			a.syncer.err = err.Error()
 			return
 		}
+	}
+	if len(want) > 0 {
+		if err := a.applySecrets(want); err != nil {
+			a.syncer.err = err.Error()
+			return
+		}
+		a.syncer.keyNote, take = "", true
+	}
+	if take {
 		if now, err = a.syncNow(); err != nil {
 			a.syncer.err = err.Error()
 			return
@@ -751,11 +793,16 @@ func (a *application) takeSynced(dir string, mod time.Time, data []byte) {
 			doc.Saved = a.set.SyncAt
 		}
 	}
-	st := &syncState{doc, make(map[string]string, len(now))}
+	st := &syncState{syncDoc: doc, Held: make(map[string]string, len(now))}
 	for key, v := range now {
 		st.Held[key] = syncSum(v)
 	}
-	if last != nil && doc.Saved.Equal(last.Saved) && sameItems(merged, last.Items) && maps.Equal(st.Held, last.Held) {
+	if key != nil {
+		a.syncer.newKey = false
+		st.Key = key.Info.ID
+		st.HeldSecrets, st.Seen = a.secretSums(key, last, merged)
+	}
+	if last != nil && last.Key == st.Key && maps.Equal(st.HeldSecrets, last.HeldSecrets) && maps.Equal(st.Seen, last.Seen) && doc.Saved.Equal(last.Saved) && sameItems(merged, last.Items) && maps.Equal(st.Held, last.Held) {
 		return
 	}
 	a.syncer.state = st

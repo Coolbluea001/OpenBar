@@ -32,7 +32,7 @@ const bundleApp, bundleVersion = "OpenBar", 1
 // 快期 login, the mail account, the OANDA account and its token, the Twelve Data key, the proxy, the local API and the sync
 // folder. A token trades the account, live ones included, so it stays with
 // the machine the settings page says keeps it: never in an export, never in
-// a sync folder another machine's setup is read from.
+// a sync folder in the clear (sync_secrets.go seals them there).
 func machineOwn(s, from settings) settings {
 	s.TqUser, s.TqPass, s.TqPassIn = from.TqUser, from.TqPass, from.TqPassIn
 	s.Oanda, s.Proxy, s.Mail = from.Oanda, from.Proxy, from.Mail

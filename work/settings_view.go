@@ -146,12 +146,7 @@ func (a *application) closeSettings(keep bool) {
 			a.applyTwelve()
 		}
 		if [2]string{a.set.TqUser, a.set.TqPass} != a.beforeTq {
-			a.tq.SetLogin(a.set.TqUser, a.set.TqPass)
-			for _, cl := range a.allCells() { // their charts, failed for the account, load again
-				if market.IsCnFuture(cl.symbol) {
-					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
-				}
-			}
+			a.applyTq()
 		}
 	} else {
 		if a.set.Chart.Theme != a.before.Theme {
@@ -778,10 +773,15 @@ func (a *application) apiPage(t *ui.Theme, k palette) {
 // imported, or through a folder they all sync.
 func (a *application) syncPage(t *ui.Theme, k palette) {
 	type folderStatus struct {
-		dir, message string
-		at           time.Time
+		dir, message   string
+		at             time.Time
+		lock           syncLock
+		form, deriving bool
+		keyErr, note   string
 	}
-	status := modelValue(a, func() folderStatus { return folderStatus{a.set.SyncDir, a.syncer.err, a.set.SyncAt} })
+	status := modelValue(a, func() folderStatus {
+		return folderStatus{a.set.SyncDir, a.syncer.err, a.set.SyncAt, a.syncLockNow(), a.syncer.keyForm, a.syncer.deriving, a.syncer.keyErr, a.syncer.keyNote}
+	})
 	ui.DynamicOn(status.Get, func(folderStatus) { a.syncFolderControls(t, k) })
 }
 
@@ -800,7 +800,7 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 	})
 
 	section(t, "同步文件夹")
-	sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。自选、画线、警报、笔记、指标模板、脚本和外观会逐条合并，两台电脑各改各的都会保留，同一条都改了就留较新的。图表版面和账号留在各自的电脑上。不用账号，也不经过服务器。")
+	sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。自选、画线、警报、笔记、指标模板、脚本和外观会逐条合并，两台电脑各改各的都会保留，同一条都改了就留较新的。图表版面留在各自的电脑上。不用注册，也不经过服务器。")
 	row("文件夹", func() {
 		dir := a.set.SyncDir
 		if dir == "" {
@@ -831,6 +831,9 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 	}
 	if a.syncer.err != "" {
 		ui.Text(a.syncer.err).Style(s.FontSize(12), s.TextColor(k.down), s.Padding(0, 0, 8, 0))
+	}
+	if a.set.SyncDir != "" {
+		a.syncSecretsSection(t, k)
 	}
 }
 

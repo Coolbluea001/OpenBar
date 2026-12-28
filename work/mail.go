@@ -190,9 +190,9 @@ func (a *application) mailSection(t *ui.Theme, k palette) {
 		}))
 	})
 	rowHint(func() {
-		where := "授权码存在这台设备的设置文件里，不会进导出和同步。"
+		where := "授权码存在这台设备的设置文件里，不会进导出；设了同步密码才会加密同步。"
 		if vault != nil {
-			where = "授权码存在系统凭据库里，不会进导出和同步。"
+			where = "授权码存在系统凭据库里，不会进导出；设了同步密码才会加密同步。"
 		}
 		ui.Text(lang.T(where)).Style(s.FontSize(12), s.TextColor(t.TextMuted))
 		ui.Text(lang.T("邮件直接连邮箱服务器，不走代理。")).Style(s.FontSize(12), s.TextColor(t.TextMuted))

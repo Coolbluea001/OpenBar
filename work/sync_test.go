@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -22,12 +23,24 @@ func syncMachine(t *testing.T, dir string) *application {
 	t.Helper()
 	a := testApp()
 	a.indDir, a.file = t.TempDir(), filepath.Join(t.TempDir(), "settings.json")
-	a.spawn = func(f func()) { f() }
+	a.spawn = spawnSync
 	a.set.Watch = nil
 	if dir != "" {
 		a.chooseSyncDir(dir)
 	}
 	return a
+}
+
+// spawnSync runs the sync's work at once and nothing else's: a feed followed
+// would never return.
+func spawnSync(f func()) {
+	pc, _, _, _ := runtime.Caller(1)
+	name := runtime.FuncForPC(pc).Name()
+	for _, own := range []string{"pushSoon", "pullSync", "setSyncPassword"} {
+		if strings.Contains(name, own) {
+			f()
+		}
+	}
 }
 
 func lineAt(id int64, price float64) drawing {
