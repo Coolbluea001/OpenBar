@@ -1573,6 +1573,7 @@ var en = map[string]string{
 	"通知":           "Notify",
 	"弹出提示":         "Toast",
 	"桌面通知":         "Desktop",
+	"声音":           "Sound",
 	"Webhook 地址":   "Webhook URL",
 	"Webhook 地址要是 http:// 或 https:// 开头的网址": "The webhook URL must start with http:// or https://",
 	"警报的 Webhook 没发出去：%s":                   "The alert's webhook was not sent: %s",

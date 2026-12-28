@@ -811,7 +811,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				cursor = mygostyle.CursorResizeRow
 			case a.drag == dragDrawing || a.drag == dragChart && math.Hypot(float64(hx-a.pressX), float64(hy-a.pressY)) > 3:
 				dot = true
-			case a.drag == dragAxis || a.drag == dragPaneAxis || a.drag == dragPaper || (len(a.bars) > 0 && hx > a.plotW && hy < a.boxH-timeH):
+			case a.drag == dragAxis || a.drag == dragPaneAxis || a.drag == dragPaper || a.drag == dragAlert || (len(a.bars) > 0 && hx > a.plotW && hy < a.boxH-timeH):
 				cursor = mygostyle.CursorResizeNS
 			case len(a.bars) == 0 || hx > a.plotW:
 				cursor = mygostyle.CursorDefault
@@ -825,6 +825,8 @@ func (a *application) chart(t *ui.Theme, k palette) {
 					dot = true
 				} else if d != nil {
 					cursor = mygostyle.CursorPointer
+				} else if _, ok := a.alertLineAt(hx, hy); ok && a.drag == dragNone {
+					cursor = mygostyle.CursorResizeNS
 				}
 			}
 			if dot {
@@ -839,7 +841,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			bottom := a.boxH - zoomBarB
 			nearZoom.Set(over && a.plotW >= zoomBarW+8 && hx >= left-zoomBarSlack && hx <= left+zoomBarW+zoomBarSlack && hy >= bottom-zoomChip-zoomBarSlack && hy <= bottom+zoomBarSlack)
 			if movePlus != nil {
-				movePlus(hx, hy, over)
+				movePlus(hx, hy, over && !a.draggingLine())
 			}
 			a.findCross(cl, hx, hy, over)
 			for _, other := range a.cells[:min(layoutCells(a.set.Layout), len(a.cells))] {
@@ -1391,7 +1393,7 @@ func (a *application) chartInput(ev ui.PointerEvent) bool {
 		a.cutAt(a.rawBarIndex(a.hoverBar(ev.X, ev.Y, true)))
 		return true
 	}
-	if a.paperInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis) {
+	if a.paperInput(ev) || a.alertInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis) {
 		return true
 	}
 
