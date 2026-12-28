@@ -113,6 +113,8 @@ type application struct {
 	watchBand                             ui.Rect // the watchlist's band under the charts, as the last frame had it
 	clock                                 int64   // Binance's clock minus this machine's, ms
 
+	clockEl ui.Element // the clock under the charts, which tells a replay's time
+
 	// The watchlist and the search.
 	infos          map[string]market.Symbol
 	quotes         map[string]market.Ticker
