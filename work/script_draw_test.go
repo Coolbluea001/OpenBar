@@ -203,3 +203,32 @@ if barstate.islast
 		t.Fatal("text of a box left of the chart did not reach into it")
 	}
 }
+
+func TestScriptOffsetPlotPastLastBar(t *testing.T) {
+	a, dir := customApp(t)
+	a.set.Chart.RightBars = 40
+	a.view.offset = 40
+	write(t, filepath.Join(dir, "Shifted.pine"), `//@version=5
+indicator("Shifted", overlay = true)
+p1 = plot(close * 1.01, "a", color = color.rgb(255, 0, 255), linewidth = 3, offset = 26)
+p2 = plot(close * 0.99, "b", color = color.rgb(255, 0, 255), linewidth = 3, offset = 26)
+fill(p1, p2, color = color.rgb(0, 255, 255))
+`)
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, false)
+	tt := newTester(a, true)
+	defer tt.Close()
+	m := a.mapper()
+	last := len(m.bars) - 1
+	for _, k := range []int{5, 15, 25} {
+		c := m.bars[last+k-26].C
+		x, y := win(a, m.v.x(last+k, m.w, len(m.bars)), m.y(c*0.99))
+		if findColor(tt.Image(), int(x)-4, int(y)-6, int(x)+4, int(y)+6, color.RGBA{255, 0, 255, 255}) < 0 {
+			t.Fatalf("plot with offset = 26 not drawn at bar last+%d", k)
+		}
+		x, y = win(a, m.v.x(last+k, m.w, len(m.bars)), m.y(c))
+		if findColor(tt.Image(), int(x)-4, int(y)-4, int(x)+4, int(y)+4, color.RGBA{0, 255, 255, 255}) < 0 {
+			t.Fatalf("fill between plots with offset = 26 not drawn at bar last+%d", k)
+		}
+	}
+}

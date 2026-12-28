@@ -156,6 +156,9 @@ func scriptWidth(ind *indicator, s *series, j int) float32 {
 // span is the bars of vals, drawn off to the right, that land from from to to,
 // and one past each end.
 func barSpan(n, from, to, off int) (int, int) {
+	if to >= n-1 {
+		return max(from-1-off, 0), n - 1
+	}
 	return max(from-1-off, 0), min(to+1-off, n-1)
 }
 
