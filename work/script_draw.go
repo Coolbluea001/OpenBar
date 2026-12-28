@@ -153,8 +153,9 @@ func scriptWidth(ind *indicator, s *series, j int) float32 {
 	return 1
 }
 
-// span is the bars of vals, drawn off to the right, that land from from to to,
-// and one past each end.
+// barSpan is which of n values, drawn off bars to the right, land from bar
+// from to bar to, and one past each end. With the newest bar in sight they go
+// on to the last, past it.
 func barSpan(n, from, to, off int) (int, int) {
 	if to >= n-1 {
 		return max(from-1-off, 0), n - 1
@@ -280,7 +281,8 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 			continue
 		}
 		cols, off := vm.BgColors[j], vm.BgOff[j]
-		for i := max(cv.from-off, firstShown(vm, key)); i <= min(cv.to-off, len(cols)-1); i++ {
+		i0, i1 := barSpan(len(cols), cv.from, cv.to, off)
+		for i := max(i0, firstShown(vm, key)); i <= i1; i++ {
 			c, ok := toColor(drawColorOf(ind, key, cols[i]))
 			if !ok {
 				continue
