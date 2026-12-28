@@ -1059,7 +1059,7 @@ func (a *application) watchDetail(t *ui.Theme, k palette) {
 				}, func(_, _ [2]uint64) { data.Set(read()) })
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
 					ui.Text(func() string { return data.Get().desc }).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 14))
-					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(6, 14, 0, 14), mygostyle.Gap(6), mygostyle.Align(mygostyle.End)).Children(func() {
+					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(6, 14, 0, 14), mygostyle.Gap(6), mygostyle.Align(mygostyle.End), mygostyle.Wrap(true)).Children(func() {
 						ui.Show(func() bool { return data.Get().ok }, func() {
 							ui.Text(func() string { return a.commaPrice(m.symbol, data.Get().last) }).Style(mygostyle.FontSize(26), mygostyle.FontWeight(700), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(k.text), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
 							if quote != "" {
