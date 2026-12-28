@@ -1485,6 +1485,12 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 				ind.setItemHidden(orderLabelsKey, !on.Peek())
 				a.cell.repaintData()
 			}).Key("ind-" + id + "-orders").Tooltip(lang.T("在开平仓标记旁写出订单的 comment，没有就写订单 id"))
+			ui.Box().Style(mygostyle.Width(24))
+			prices := ui.NewSignal(!ind.itemHidden(fillPricesKey))
+			ui.Checkbox(prices, lang.T("成交价标记")).OnChange(func() {
+				ind.setItemHidden(fillPricesKey, !prices.Peek())
+				a.cell.repaintData()
+			}).Key("ind-" + id + "-fills").Tooltip(lang.T("在 K 线左侧标出开仓价，右侧标出平仓价"))
 		})
 	}
 	if shown+shapes+objects == 0 {
