@@ -16,6 +16,7 @@
 - [GitHub Repository & English README (Default)](https://github.com/margbug01/OpenBar): Full English technical documentation, keyboard shortcuts, indicator formulas, Pine Script compatibility, and build instructions.
 - [Chinese README](https://github.com/margbug01/OpenBar/blob/main/README.zh-CN.md): Full Simplified Chinese technical documentation and release guide.
 - [Latest Release Downloads (v0.20.11)](https://github.com/margbug01/OpenBar/releases/latest): Prebuilt macOS DMGs for Apple Silicon and Intel, Windows x64 ZIP/EXE, Linux x64 deb/rpm, Arch PKGBUILD and install.sh, and signed delta update manifests.
+- [Privacy policy](https://margbug01.github.io/OpenBar/privacy.html): What stays on the device, which services the app connects to, and how optional Google Drive sync will use data.
 - [Changelog](https://github.com/margbug01/OpenBar/blob/main/CHANGELOG.md): Version-by-version release notes.
 
 ## Supported Markets (10 Asset Classes)
@@ -48,8 +49,7 @@
 - AI drawing access matches the UI drawing registry. MCP drawing_tools discovers current tool kinds, point counts, anchor requirements, and the style schema; drawing_create creates a drawing on the active chart; drawing_list reads its saved drawings. HTTP equivalents are GET /api/drawing/tools, POST /api/drawing, and GET /api/drawing. Requests use kind, points [{time: Unix milliseconds, price: number}], and optional style. New UI drawing tools are exposed automatically. See agent-drawing.md for the reference.
 
 ## Explicit Boundaries
-- Visualization and technical analysis only; no live broker integration, real-money order execution, or investment advice (Bar Replay paper trading and Pine strategy() backtests run strictly as local offline simulations)
-- No cloud sync or user accounts; all state is stored locally in settings.json
+- No investment advice; Bar Replay paper trading and Pine strategy() backtests are local offline simulations
 - Pine Script supports request.security on the chart's own symbol at longer intervals; it does not yet support cross-symbol or lower-timeframe request.security, map/matrix, string arrays, enum, or table/polyline
 - macOS prebuilt packages come for Apple Silicon (arm64) and Intel (amd64); both need macOS 13 or later
 - Linux prebuilt packages target x64 only and need GTK 4.14 or later

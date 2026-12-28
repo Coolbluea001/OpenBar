@@ -92,7 +92,7 @@
             "name": "Does OpenBar require an account, subscription, or exchange API key?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. OpenBar reads public market endpoints only. It requires no registration, charges no subscription fee, sends no telemetry, and never touches exchange API keys or brokerage accounts. Watchlists, drawings, alerts, notes, and preferences stay in a local settings.json file."
+              "text": "No. It requires no registration, charges no subscription fee, and sends no telemetry. Watchlists, drawings, alerts, notes, and preferences stay in a local settings.json file. See the privacy policy."
             }
           },
           {
@@ -117,14 +117,6 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "Yes. Add price alerts via the price-axis hover button (+), chart right-click menu, L2 order book price click, or Alt+A; OpenBar monitors alerted symbols in the background and fires native desktop notifications. Click Replay on the top bar to pick a historical cutoff bar, step bar-by-bar with Shift+Right, play at 0.5x–10x speed, and place simulated paper Buy, Sell, and Close orders with an equity curve and trade report while staying isolated from live streams and alerts."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can I place trades or connect a broker inside OpenBar?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No live brokerage orders. OpenBar is a market data visualization and technical analysis desktop tool; Bar Replay paper trading and Pine strategy() backtesting run strictly as local offline simulations, and OpenBar does not connect to brokers or provide investment advice."
             }
           },
           {
@@ -440,11 +432,6 @@
                 <td>10 market categories including China futures, Japanese stocks and Eastmoney + Tencent China/HK failover</td>
                 <td>Broader global exchange coverage with optional paid real-time feeds</td>
               </tr>
-              <tr>
-                <th scope="row">Live broker execution &amp; cloud sync</th>
-                <td>No live broker orders or cloud sync; all state stays local (replay paper trading and backtests are simulated)</td>
-                <td>Supported via integrated brokers and cloud account sync</td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -479,7 +466,7 @@ go build -trimpath -ldflags="-s -w" -o ../outputs/openbar .</code></pre>
           <div class="panel">
             <h3>Known limitations</h3>
             <ul>
-              <li><strong>Analysis only</strong>: OpenBar is not a live trading execution terminal and does not connect to brokers or provide investment advice (Bar Replay paper trading and Pine <code>strategy()</code> backtests are local offline simulations).</li>
+              <li><strong>No investment advice</strong>: Bar Replay paper trading and Pine <code>strategy()</code> backtests are local offline simulations.</li>
               <li><strong>Public feed delays</strong>: CME futures are delayed 10 minutes, Korean KOSPI and Tokyo stocks 20 minutes, Cboe VIX 15 minutes, and the Nikkei 225 30 minutes. China futures need a free Shinnytech account. China/HK intraday history depth is bounded by public provider windows.</li>
               <li><strong>Pine Script scope</strong>: Does not yet support cross-symbol or lower-timeframe <code>request.security</code>, <code>map</code>/<code>matrix</code>, string arrays, <code>enum</code>, or <code>table</code>/<code>polyline</code>.</li>
               <li><strong>Platform coverage</strong>: macOS builds come for Apple Silicon (arm64) and Intel (amd64); both need macOS 13 or later. Linux builds are x64 only and need GTK 4.14 or later.</li>
@@ -504,7 +491,7 @@ go build -trimpath -ldflags="-s -w" -o ../outputs/openbar .</code></pre>
           <details>
             <summary>Does OpenBar require an account, subscription, or exchange API key?</summary>
             <div class="faq-body">
-              <p>No. OpenBar reads public market endpoints only. It requires no registration, charges no subscription fee, sends no telemetry, and never touches exchange API keys or brokerage accounts. Watchlists, drawings, alerts, notes, and preferences stay in a local <code>settings.json</code> file.</p>
+              <p>No. It requires no registration, charges no subscription fee, and sends no telemetry. Watchlists, drawings, alerts, notes, and preferences stay in a local <code>settings.json</code> file. See the <a href="privacy.html">privacy policy</a>.</p>
             </div>
           </details>
           <details>
@@ -526,12 +513,6 @@ go build -trimpath -ldflags="-s -w" -o ../outputs/openbar .</code></pre>
             </div>
           </details>
           <details>
-            <summary>Can I place trades or connect a broker inside OpenBar?</summary>
-            <div class="faq-body">
-              <p>No live brokerage orders. OpenBar is a market data visualization and technical analysis desktop tool; Bar Replay paper trading and Pine <code>strategy()</code> backtesting run strictly as local offline simulations, and OpenBar does not connect to brokers or provide investment advice.</p>
-            </div>
-          </details>
-          <details>
             <summary>Why do macOS Gatekeeper or Windows SmartScreen warn on first launch?</summary>
             <div class="faq-body">
               <p>OpenBar is an MIT-licensed personal open-source project without commercial code-signing certificates. On macOS, drag <code>OpenBar.app</code> into Applications and click Open Anyway in System Settings › Privacy &amp; Security (or run <code>xattr -dr com.apple.quarantine /Applications/OpenBar.app</code>). On Windows, click More info and then Run anyway in SmartScreen.</p>
@@ -550,6 +531,7 @@ go build -trimpath -ldflags="-s -w" -o ../outputs/openbar .</code></pre>
         <li><a href="https://github.com/margbug01/OpenBar/blob/main/CHANGELOG.md">Changelog</a></li>
         <li><a href="llms.txt">llms.txt</a></li>
         <li><a href="https://github.com/margbug01/OpenBar/issues">Issues</a></li>
+        <li><a href="privacy.html">Privacy</a></li>
         <li><a href="https://github.com/margbug01/OpenBar/blob/main/LICENSE">MIT</a></li>
       </ul>
     </div>

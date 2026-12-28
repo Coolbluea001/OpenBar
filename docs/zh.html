@@ -92,7 +92,7 @@
             "name": "OpenBar 需要注册账号或填写交易所 API Key 吗？",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "不需要。OpenBar 全部读取公开行情接口，不需要注册账号、不收订阅费、不收集个人隐私，也不接触交易所 API Key 或资金账户。所有自选、画线、警报、笔记与配置都保存在本机 settings.json 文件中。"
+              "text": "不需要。OpenBar 不用注册账号、不收订阅费、不收集个人隐私。所有自选、画线、警报、笔记与配置都保存在本机 settings.json 文件中。详见隐私政策。"
             }
           },
           {
@@ -117,14 +117,6 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "支持。在价格轴悬浮点 ⊕、右键图表价位、点击盘口深度挂单价或按 Alt+A 即可创建价格警报，软件在后台持续监控已设警报的品种并在触发时发送系统桌面通知。点击顶栏「回放」可在图上选点切入历史，支持步进（Shift+→）、回退（Shift+←）、0.5x–10x 自动播放以及买入/卖出/平仓模拟下单和绩效报告，回放与实时行情和警报严格隔离。"
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "可以在 OpenBar 里直接实盘下单交易吗？",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "不可以实盘下单。OpenBar 是开源行情图表与技术分析工具，不连接实盘券商账户，也不提供投资建议；K 线回放模拟交易与 Pine strategy() 回测仅在本地离线模拟。"
             }
           },
           {
@@ -440,11 +432,6 @@
                 <td>10 类市场，含国内期货与日股，A 股/港股支持东财+腾讯双源自动兜底</td>
                 <td>全球交易所覆盖更广，支持购买官方实时交易所数据</td>
               </tr>
-              <tr>
-                <th scope="row">实盘下单与云端同步</th>
-                <td>不支持实盘下单与云端同步，数据保存在本机（回放模拟与回测均在本地）</td>
-                <td>支持多家券商直连实盘下单与跨设备云同步</td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -479,7 +466,7 @@ go build -trimpath -ldflags="-s -w" -o ../outputs/openbar .</code></pre>
           <div class="panel">
             <h3>透明的已知限制</h3>
             <ul>
-              <li><strong>非实盘交易终端</strong>：仅用于看盘与技术分析，不能实盘下单，不构成投资建议（K 线回放模拟下单与 Pine <code>strategy()</code> 回测均为本地离线模拟）。</li>
+              <li><strong>不构成投资建议</strong>：K 线回放模拟下单与 Pine <code>strategy()</code> 回测均为本地离线模拟。</li>
               <li><strong>行情延迟说明</strong>：CME 期货晚 10 分钟、韩股与日股晚 20 分钟、VIX 晚 15 分钟、日经 225 晚 30 分钟；国内期货需要免费快期账号；A 股/港股分钟线历史长度受公开源上限约束（东财约 1.5 个月，腾讯兜底时约 320–800 根）。</li>
               <li><strong>Pine Script 范围</strong>：暂不支持跨品种或比图表更小周期的 <code>request.security</code>、<code>map</code>/<code>matrix</code>、字符串数组、<code>enum</code> 以及 <code>table</code>/<code>polyline</code>。</li>
               <li><strong>平台支持</strong>：macOS 有 Apple 芯片（arm64）和 Intel（amd64）两种版本，都需要 macOS 13 及以上；Linux 仅发布 x64 版本，需要 GTK 4.14 及以上；中国大陆访问币安永续、Bybit、MEXC 与 Yahoo 需开启系统代理。</li>
@@ -504,7 +491,7 @@ go build -trimpath -ldflags="-s -w" -o ../outputs/openbar .</code></pre>
           <details>
             <summary>OpenBar 需要注册账号或填写交易所 API Key 吗？</summary>
             <div class="faq-body">
-              <p>不需要。OpenBar 全部读取公开行情接口，不需要注册账号、不收订阅费、不收集个人隐私，也不接触交易所 API Key 或资金账户。所有自选、画线、警报、笔记与配置都保存在本机 <code>settings.json</code> 文件中。</p>
+              <p>不需要。OpenBar 不用注册账号、不收订阅费、不收集个人隐私。所有自选、画线、警报、笔记与配置都保存在本机 <code>settings.json</code> 文件中。详见<a href="privacy-zh.html">隐私政策</a>。</p>
             </div>
           </details>
           <details>
@@ -526,12 +513,6 @@ go build -trimpath -ldflags="-s -w" -o ../outputs/openbar .</code></pre>
             </div>
           </details>
           <details>
-            <summary>可以在 OpenBar 里直接实盘下单交易吗？</summary>
-            <div class="faq-body">
-              <p>不可以实盘下单。OpenBar 是开源行情图表与技术分析工具，不连接实盘券商账户，也不提供投资建议；K 线回放模拟交易与 Pine <code>strategy()</code> 回测仅在本地离线模拟。</p>
-            </div>
-          </details>
-          <details>
             <summary>macOS 或 Windows 首次打开提示安全拦截怎么办？</summary>
             <div class="faq-body">
               <p>OpenBar 作为 MIT 开源个人项目未购买商业代码签名证书。macOS 请把 <code>OpenBar.app</code> 拖入「应用程序」后在「系统设置 › 隐私与安全性」点击「仍要打开」，或在终端运行 <code>xattr -dr com.apple.quarantine /Applications/OpenBar.app</code>；Windows 弹出 SmartScreen 时点击「更多信息」再点「仍要运行」即可。</p>
@@ -550,6 +531,7 @@ go build -trimpath -ldflags="-s -w" -o ../outputs/openbar .</code></pre>
         <li><a href="https://github.com/margbug01/OpenBar/blob/main/CHANGELOG.md">更新记录</a></li>
         <li><a href="llms.txt">llms.txt</a></li>
         <li><a href="https://github.com/margbug01/OpenBar/issues">反馈问题</a></li>
+        <li><a href="privacy-zh.html">隐私政策</a></li>
         <li><a href="https://github.com/margbug01/OpenBar/blob/main/LICENSE">MIT</a></li>
       </ul>
     </div>
