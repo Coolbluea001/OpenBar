@@ -646,7 +646,7 @@ func (a *application) openHiddenTabs() {
 
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
-	saveSettings(a.file, a.current()) // the charts' zoom is not saved as it changes
+	saveSettings(a.file, a.current()) // the charts' zoom and right margin are not saved as they change
 	if a.stopKlineCache != nil {
 		a.stopKlineCache()
 	}
