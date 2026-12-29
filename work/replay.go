@@ -60,11 +60,14 @@ type replayState struct {
 	// pending, while the bars of a timeframe switched to are on their way,
 	// is where the replay had got to, to cut them there once they come.
 	pending *replayPending
-	// lead is the chart of the same market whose replay this one follows,
+	// lead is the chart whose replay this one follows,
 	// nil for a replay of its own (syncReplays); blind, following, that its
 	// bars do not reach back to the lead's time, so it shows none.
 	lead  *cell
 	blind bool
+	// own, following another market's replay that steps by smaller bars, is
+	// what the bar forming here is made of.
+	own ownSteps
 	// ahead, while full is a stretch of the past that does not reach the
 	// market's newest bars, is those bars, where the live ones go on, and
 	// upTo the time full has every bar up to; nil otherwise. newer is that
@@ -81,6 +84,62 @@ type replayPending struct {
 	at   int64        // the end of the newest bar shown, exclusive
 	bars []market.Bar // the bars it stepped by, those after at too
 	step string       // their size
+	// other is that the bars are another market's: they form none of the
+	// chart's, which shows its own that had closed by then, and the one
+	// after as far as its own bars of that size make it (ownForming).
+	other bool
+}
+
+// forOther is p for a chart of another market. The replay's newest bar ends
+// its length after it opened there, not at the next one's open, which past a
+// weekend or a night the other market traded through.
+func (p *replayPending) forOther() *replayPending {
+	o := *p
+	o.other = true
+	if s, ok := intervalOf(p.step); ok && s.ms < monthMs {
+		if i := firstBarAt(p.bars, p.at) - 1; i >= 0 {
+			o.at = min(p.at, p.bars[i].T+s.ms)
+		}
+	}
+	return &o
+}
+
+// closedBy is whether the chart's bar b, the one after it opening at next,
+// belongs in a replay of another market that has got to p. In days, weeks or
+// months alike on both, it does on the same date, whatever hours the two
+// markets keep; else once it has closed.
+func (p *replayPending) closedBy(b market.Bar, next int64, iv string, ms int64) bool {
+	if lead := firstBarAt(p.bars, p.at) - 1; p.step == iv && lead >= 0 {
+		if of, ok := sessionPeriod(iv); ok {
+			return of(b.T) <= of(p.bars[lead].T)
+		}
+	}
+	if ms < monthMs {
+		next = min(next, b.T+ms)
+	}
+	return next <= p.at
+}
+
+// monthMs is the shortest a month's bar is.
+const monthMs = 28 * dayMs
+
+// sessionPeriod numbers the days, weeks or months that bars of iv are of, by
+// the date of their session. Those of one date open from 15:00 UTC the day
+// before, midnight in Tokyo, to 14:30 UTC, New York's open in winter.
+func sessionPeriod(iv string) (func(t int64) int64, bool) {
+	day := func(t int64) int64 { return (t + 9*dayMs/24) / dayMs }
+	switch iv {
+	case "1d":
+		return day, true
+	case "1w": // from Monday; 1 January 1970 was a Thursday
+		return func(t int64) int64 { return (day(t) + 3) / 7 }, true
+	case "1M":
+		return func(t int64) int64 {
+			d := time.UnixMilli(day(t) * dayMs).UTC()
+			return int64(d.Year())*12 + int64(d.Month())
+		}, true
+	}
+	return nil, false
 }
 
 // restoring is whether the replay waits for the bars of a timeframe
@@ -234,11 +293,15 @@ func (a *application) carriedReplay(iv string) replayState {
 	p := a.replayPoint()
 	step := r.step
 	s, ok := intervalOf(step)
-	if to, _ := intervalOf(iv); !ok || s.ms >= to.ms {
+	if to, _ := intervalOf(iv); !ok || !formsBars(s.ms, to.ms) {
 		step = ""
 	}
 	return replayState{active: true, sim: r.sim, step: step, stepGen: r.stepGen + 1, pending: p}
 }
+
+// formsBars is whether bars step ms long make whole ones of ms: 5 minutes are
+// not made of 3, one of which goes on into the next 5.
+func formsBars(step, ms int64) bool { return step < ms && ms%step == 0 }
 
 // replayPoint is where the replay has got to, for another timeframe of its
 // market to be cut at: the end of the newest bar shown, and the bars it
@@ -263,14 +326,19 @@ func (a *application) replayPoint() *replayPending {
 // replaying follow its replay, cut where it has got to, as though switched
 // to its own timeframe there (followReplay); a chart no longer showing it,
 // hidden by the layout, or whose lead has ended, goes back to its bars as
-// they are. Charts of other markets keep to themselves. It converges: run
-// after anything that moves a replay or changes the charts.
+// they are. Charts of other markets follow the first replay, at its time,
+// unless the layout has them keep to themselves. It converges: run after
+// anything that moves a replay or changes the charts.
 func (a *application) syncReplays() {
 	shown := a.cells[:a.shownCells()]
 	leads := map[string]*cell{}
+	var first *cell // the one charts of other markets follow
 	for _, c := range shown {
 		if c.replay.active && c.replay.lead == nil && leads[c.symbol] == nil {
 			leads[c.symbol] = c
+			if first == nil && !a.set.Sync.OwnReplay {
+				first = c
+			}
 		}
 	}
 	points := map[*cell]*replayPending{}
@@ -279,24 +347,65 @@ func (a *application) syncReplays() {
 	}
 	for _, c := range a.allCells() {
 		lead := leads[c.symbol]
+		if lead == nil {
+			lead = first
+		}
 		if lead == c || !slices.Contains(shown, c) {
 			lead = nil
 		}
-		if c.replay.lead == nil && (c.replay.active || c.replay.picking) {
-			continue // a replay of its own
+		// A replay of its own; picking one, it goes along with another
+		// market's that has started meanwhile.
+		if c.replay.lead == nil && (c.replay.active || c.replay.picking && (lead == nil || lead.symbol == c.symbol)) {
+			continue
 		}
 		switch {
 		case lead != nil:
-			a.on(c, func() { a.followReplay(lead, points[lead]) })
+			p := points[lead]
+			if lead.symbol != c.symbol {
+				p = p.forOther()
+			}
+			a.on(c, func() { a.followReplay(lead, p) })
 		case c.replay.lead != nil:
 			a.on(c, a.leaveReplay)
 		}
 	}
 }
 
+// joinReplays leaves one replay for all the layout's charts to follow, as
+// the layout has just come to sync them: the active chart's, else the first.
+func (a *application) joinReplays() {
+	if !a.set.Sync.OwnReplay {
+		var lead *cell
+		shown := a.cells[:a.shownCells()]
+		for _, c := range append([]*cell{a.activeCell()}, shown...) {
+			switch own := c.replay.active && c.replay.lead == nil; {
+			case !own || c == lead:
+			case lead == nil:
+				lead = c
+			default:
+				a.on(c, a.leaveReplay)
+			}
+		}
+	}
+	a.syncReplays()
+	a.publishUI()
+}
+
+// leadName names the chart whose replay this one follows: its timeframe,
+// after its market if that is another.
+func (a *application) leadName() string {
+	lead := a.replay.lead
+	iv, _ := intervalOf(lead.interval)
+	if lead.symbol == a.symbol {
+		return iv.name()
+	}
+	return a.compareDisplayName(lead.symbol) + " " + iv.name()
+}
+
 // followReplay cuts the chart where lead's replay has got to, p: it shows
 // none of its bars after that time, the one it falls inside formed from
-// lead's bars so far. Its view, once following, stays where it is.
+// lead's bars so far, if of the same market. Its view, once following,
+// stays where it is.
 func (a *application) followReplay(lead *cell, p *replayPending) {
 	r := &a.replay
 	fresh := r.lead != lead
@@ -380,8 +489,19 @@ func (a *application) restoreReplay() {
 		from := sort.Search(len(p.bars), func(j int) bool { return p.bars[j].T >= r.full[i].T })
 		after := sort.Search(len(p.bars), func(j int) bool { return p.bars[j].T >= p.at })
 		s, ok := intervalOf(p.step)
-		finer := ok && s.ms < a.intervalMs()
+		finer := ok && formsBars(s.ms, a.intervalMs())
 		switch {
+		case p.other:
+			j := i
+			for i >= 0 && !p.closedBy(r.full[i], next, a.interval, a.intervalMs()) {
+				next = r.full[i].T
+				i--
+			}
+			if finer && i == j-1 && r.lead != nil {
+				if sub = a.ownForming(r.full[j].T, p, s.ms); sub != nil {
+					i, subCut = j, len(sub)-1
+				}
+			}
 		case after == len(p.bars) || p.bars[after].T >= next: // bar i had ended
 		case finer && after > from:
 			sub, subCut = slices.Clone(p.bars[from:]), after-1-from
@@ -939,11 +1059,10 @@ func (a *application) phoneReplayControls(t *ui.Theme, k palette) {
 	}
 	ui.Column().Key("replay-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(4, 8), mygostyle.Gap(4), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Label(lang.T("回放控制")).Children(func() {
 		if lead := r.lead; lead != nil {
-			iv, _ := intervalOf(lead.interval)
 			lr := &lead.replay
 			row(func() {
 				cutIcon(replayIcon)
-				text(lang.F("跟随 %s 图表回放", iv.name()))
+				text(lang.F("跟随 %s 图表回放", a.leadName()))
 				step := a.replayIconButton(t, k, "replay-follow-step", "同步步进", "同步步进", stepIcon, lr.atEnd() || lr.stepping || lr.restoring(), false).Style(mygostyle.Width(44), mygostyle.Height(44))
 				step.OnClick(func() {
 					a.on(lead, func() {
@@ -1078,12 +1197,11 @@ func (a *application) replayBar(t *ui.Theme, k palette, width float32) {
 // replay it follows, a step on and the way out, both of that replay.
 func (a *application) followBar(t *ui.Theme, k palette) {
 	lead := a.replay.lead
-	iv, _ := intervalOf(lead.interval)
 	a.floatingBar(t, k, "replay", &a.set.ReplayBarX, &a.set.ReplayBarY, lang.T("拖动回放控制栏"), func(grip func()) {
 		ui.Row().Key("replay-follow-bar").Style(mygostyle.Height(40), mygostyle.Padding(0, 6), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.Radius(8), mygostyle.Background(k.field), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: mygostyle.RGBA(0, 0, 0, 0.25)})).Label(lang.T("同步回放")).Children(func() {
 			grip()
 			ui.Icon(replayIcon).Style(mygostyle.Width(16), mygostyle.Height(16), mygostyle.TextColor(k.accent), mygostyle.Margin(mygostyle.Pad(0, 4, 0, 6).Logical()))
-			ui.Text(lang.F("跟随 %s 图表回放", iv.name())).Style(mygostyle.FontSize(13), mygostyle.SingleLine(true), mygostyle.Margin(mygostyle.Pad(0, 8, 0, 0).Logical()))
+			ui.Text(lang.F("跟随 %s 图表回放", a.leadName())).Style(mygostyle.FontSize(13), mygostyle.SingleLine(true), mygostyle.Margin(mygostyle.Pad(0, 8, 0, 0).Logical()))
 			lr := &lead.replay
 			a.replayIconButton(t, k, "replay-follow-step", "同步步进", withKey(lang.T("让正在回放的图表步进"), keyReplayStep.String()), stepIcon, lr.atEnd() || lr.stepping || lr.restoring(), false).OnClick(func() {
 				a.on(lead, func() {
