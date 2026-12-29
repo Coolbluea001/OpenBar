@@ -565,7 +565,7 @@ type chartBaseKey struct {
 	hidden, replay      bool
 	selection           int64
 	active              int
-	ext                 extState
+	ext                 market.ExtQuote
 	gex                 time.Time
 }
 
@@ -695,12 +695,13 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		background := a.set.Chart.Background.or(k.bg)
 		active := useLayer && state.layer.Valid() && background.A == 255 && a.canCacheChart(r, hy, over) && max(r.W, r.H)*p.Scale() < 8192
 		if active {
+			ext, _ := a.extQuote(a.symbol)
 			key := chartBaseKey{
 				box: r, dpi: p.Scale(), model: state.model, style: a.set.Chart, palette: k,
 				view: a.view, scale: a.scale, paneFocus: a.paneFocus, bars: a.barStamp(a.bars), gen: a.gen,
 				sym: a.symbol, interval: a.interval, lang: lang.Shown(),
 				hidden: a.set.HideDrawings, replay: a.replay.active, selection: a.sel, active: a.active,
-				ext: a.ext[a.symbol], gex: a.gex.report.at,
+				ext: ext, gex: a.gex.report.at,
 			}
 			if key.style.HighLowMarks {
 				key.legend = a.legendRev
