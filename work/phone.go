@@ -17,6 +17,7 @@ const (
 	phoneHeadH = 52
 	phoneRowH  = 40
 	phoneTabH  = 52
+	phoneWideH = 34 // the tabs' on a phone on its side, which has little height to give
 )
 
 // onPhone is whether a window of size on this device gets the phone's layout:
@@ -167,10 +168,17 @@ func (a *application) phoneWatchPage(t *ui.Theme, k palette) {
 }
 
 func (a *application) phoneTabs(t *ui.Theme, k palette) {
-	on := modelValue(a, func() bool { return a.phoneWatch })
-	ui.DynamicOn(on.Get, func(watch bool) {
-		ui.Row().Key("phone-tabs").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(phoneTabH), mygostyle.NoShrink(true), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
-			tab := func(key, label string, icon *ui.SVG, chosen bool, click func()) {
+	type look struct{ watch, wide bool }
+	now := modelValue(a, func() look { return look{a.phoneWatch, a.winW >= phoneSide} })
+	ui.DynamicOn(now.Get, func(l look) {
+		watch, high, line := l.watch, float32(phoneTabH), ui.Column
+		icon, size, gap := float32(22), float32(10), float32(3)
+		if l.wide { // the names go beside the icons
+			high, line = phoneWideH, ui.Row
+			icon, size, gap = 18, 12, 6
+		}
+		ui.Row().Key("phone-tabs").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(high), mygostyle.NoShrink(true), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
+			tab := func(key, label string, svg *ui.SVG, chosen bool, click func()) {
 				ink := t.TextMuted
 				if chosen {
 					ink = k.accent
@@ -178,9 +186,9 @@ func (a *application) phoneTabs(t *ui.Theme, k palette) {
 				b := ui.ButtonBase().Key(key).Style(mygostyle.Grow(1), mygostyle.Height(mygostyle.Fill)).Label(lang.T(label)).AccessSelected(chosen)
 				b.OnClick(click)
 				b.Children(func() {
-					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Gap(3), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
-						ui.Icon(icon).Style(mygostyle.Width(22), mygostyle.Height(22), mygostyle.TextColor(ink))
-						ui.Text(lang.T(label)).Style(mygostyle.FontSize(10), mygostyle.TextColor(ink), mygostyle.SingleLine(true))
+					line().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Gap(gap), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
+						ui.Icon(svg).Style(mygostyle.Width(icon), mygostyle.Height(icon), mygostyle.TextColor(ink))
+						ui.Text(lang.T(label)).Style(mygostyle.FontSize(size), mygostyle.TextColor(ink), mygostyle.SingleLine(true))
 					})
 				})
 			}

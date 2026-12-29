@@ -43,6 +43,25 @@ func TestPhoneShellOnlyOnAPhone(t *testing.T) {
 	}
 }
 
+// On its side a phone gives the tabs less of its height, their names beside
+// the icons, and the chart the rest; upright they stay as they are.
+func TestPhoneTabsOnItsSide(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	if r, _ := tt.Find("图表"); r.H < phoneTabH-1 {
+		t.Fatalf("upright the tabs are %v high", r.H)
+	}
+	tt.Resize(734, 372)
+	tt.Frame()
+	tt.Frame()
+	shot(t, tt, "phone-side")
+	if r, _ := tt.Find("图表"); r.H > phoneWideH || r.H < phoneWideH-1 {
+		t.Fatalf("on its side the tabs are %v high, want %v", r.H, phoneWideH)
+	}
+	if err := tt.Click("自选"); err != nil || !a.phoneWatch {
+		t.Fatalf("the watchlist did not show: %v", err)
+	}
+}
+
 func TestPhoneWatchlistPicksAMarketAndShowsItsChart(t *testing.T) {
 	a, tt := phoneApp(393, 759)
 	if err := tt.Click("自选"); err != nil {
