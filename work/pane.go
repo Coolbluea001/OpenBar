@@ -322,7 +322,7 @@ func (a *application) valueTextPrec(k *indKind, v float64, prec int) string {
 	case k.decimals == -1:
 		return formatPrice(v, a.chartDecimals(v))
 	case k.decimals == -3:
-		return formatPrice(v, min(autoDecimals(v), 8))
+		return formatPrice(v, min(autoDecimals(math.Abs(v)), 8))
 	}
 	return formatPrice(v, k.decimals)
 }
