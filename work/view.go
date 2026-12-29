@@ -161,6 +161,7 @@ func (a *application) render() {
 		}
 		ui.DynamicOn(phone.Get, func(phone bool) {
 			a.phone = phone // before its parts are built, which read it
+			a.phoneOneChart()
 			if phone {
 				a.phoneShell(sk, chart)
 				return

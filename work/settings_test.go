@@ -623,8 +623,8 @@ func TestConfigBundleRefused(t *testing.T) {
 	}
 }
 
-// Two machines choosing one sync folder share their setup: the second's
-// merges with the folder's, then each takes what the other changes, while
+// Two machines choosing one sync folder share their setup: the second takes
+// the folder's, then each takes what the other changes, while
 // the user is free, and neither writes the folder for what it has already.
 func TestSyncFolder(t *testing.T) {
 	noSyncDelay(t)
@@ -651,9 +651,9 @@ func TestSyncFolder(t *testing.T) {
 		t.Fatalf("took %v through %q", b.set.Watch, b.set.SyncDir)
 	}
 	if !slices.ContainsFunc(tb.Texts(), func(s string) bool {
-		return strings.HasPrefix(s, "已和同步来的配置合并，原来的备份在 ")
+		return strings.HasPrefix(s, "已换成另一份配置，原来的备份在 ")
 	}) {
-		t.Fatalf("no word of the merge: %v", tb.Texts())
+		t.Fatalf("no word of the change: %v", tb.Texts())
 	}
 
 	a.set.Watch = append(a.set.Watch, "SOLUSDT")

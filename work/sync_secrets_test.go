@@ -317,3 +317,22 @@ func TestSyncReplayAndHalfTyped(t *testing.T) {
 		t.Fatalf("the old token put back was taken: %q", b.set.Oanda.Token)
 	}
 }
+
+// 以这台为准 on a machine without the accounts, or without the password, takes
+// none of them from the others.
+func TestSyncFromHereLeavesAccounts(t *testing.T) {
+	noSyncDelay(t)
+	a, b, _ := lockedPair(t)
+	had := accountNames(a)
+	if len(had) == 0 {
+		t.Fatal("no accounts to lose")
+	}
+	b.syncFromHere()
+	a.pullSync()
+	if got := accountNames(a); !slices.Equal(got, had) || a.syncer.err != "" {
+		t.Fatalf("accounts %v, had %v, %q", got, had, a.syncer.err)
+	}
+	if b.setSyncPassword(testSyncPassword, true); !slices.Equal(accountNames(b), had) {
+		t.Fatalf("unlocked after, it got %v of %v: %q", accountNames(b), had, b.syncer.keyErr)
+	}
+}

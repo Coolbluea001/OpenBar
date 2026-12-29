@@ -494,6 +494,7 @@ func (a *application) googleSignIn() {
 				return // canceled
 			}
 			sy.login = nil
+			was := a.googleAccount()
 			if err == nil {
 				err = a.keepGoogle(g)
 			}
@@ -501,7 +502,14 @@ func (a *application) googleSignIn() {
 				sy.googleErr = googleTrouble(err)
 				return
 			}
-			a.startSync(googleTarget)
+			if a.set.SyncTo == googleTarget && was != nil && was.tok.Email == g.tok.Email && a.lastSync() != nil {
+				sy.err, sy.mod, sy.signedOut = "", "", false // the same account again: what changed here meanwhile goes to it
+				sy.unwatch()
+				a.updateSyncWatch()
+				a.pullSync()
+			} else {
+				a.startSync(googleTarget)
+			}
 			if a.toFront != nil {
 				a.toFront()
 			}
@@ -585,11 +593,12 @@ type googleStatus struct {
 	at             time.Time
 	login          bool // under way in the browser
 	chosen         bool // the setup syncs there, if it can
+	here           hereStatus
 }
 
 func (a *application) googleStatusNow() googleStatus {
 	sy := &a.syncer
-	st := googleStatus{login: sy.login != nil, trouble: sy.googleErr, chosen: a.set.SyncTo == googleTarget}
+	st := googleStatus{login: sy.login != nil, trouble: sy.googleErr, chosen: a.set.SyncTo == googleTarget, here: a.hereStatusNow()}
 	if st.chosen {
 		if g := a.googleAccount(); g != nil && !sy.signedOut {
 			st.email, st.at = g.tok.Email, a.set.SyncAt
@@ -668,10 +677,13 @@ func (a *application) googlePanel(t *ui.Theme, k palette, st googleStatus, more 
 			})
 		})
 	} else {
-		sectionNote(t, "用谷歌账号登录后，你的设备会自动保持一致。数据存在你自己的谷歌云端硬盘里，一个 OpenBar 专用的隐藏文件夹。我们看不到它，OpenBar 也看不到你的其他文件。")
+		sectionNote(t, "登录后，所有设备都是同一份：自选、图表、指标、画线和警报，改哪台都一样。账号里已有配置时，这台会换成它的样子，原来的先备份。数据存在你自己的谷歌云端硬盘里，我们看不到。")
 	}
 	if st.trouble != "" {
 		ui.Text(st.trouble).Style(s.FontSize(12), s.TextColor(k.down), s.Padding(6, 0, 0, 0))
+	}
+	if st.email != "" {
+		a.syncHere(t, st.here)
 	}
 	buttonsRight(func() {
 		switch {

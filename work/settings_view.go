@@ -786,9 +786,10 @@ func (a *application) syncPage(t *ui.Theme, k palette) {
 		keyErr, note   string
 		login          bool
 		googleErr      string
+		here           hereStatus
 	}
 	status := modelValue(a, func() folderStatus {
-		return folderStatus{a.syncTarget(), a.syncer.err, a.set.SyncAt, a.syncLockNow(), a.syncer.keyForm, a.syncer.deriving, a.syncer.keyErr, a.syncer.keyNote, a.syncer.login != nil, a.syncer.googleErr}
+		return folderStatus{a.syncTarget(), a.syncer.err, a.set.SyncAt, a.syncLockNow(), a.syncer.keyForm, a.syncer.deriving, a.syncer.keyErr, a.syncer.keyNote, a.syncer.login != nil, a.syncer.googleErr, a.hereStatusNow()}
 	})
 	ui.DynamicOn(status.Get, func(folderStatus) { a.syncFolderControls(t, k) })
 }
@@ -813,7 +814,7 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 	}
 	if !a.mobile && a.set.SyncTo == "" { // a phone has no folder a cloud drive syncs
 		section(t, "同步文件夹")
-		sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。自选、画线、警报、笔记、图上的指标、指标模板、脚本和外观会逐条合并，两台电脑各改各的都会保留，同一条都改了就留较新的。图表版面留在各自的电脑上。不用注册，也不经过服务器。")
+		sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。之后所有电脑都是同一份：自选、图表、指标、画线、警报、笔记和脚本，改哪台都一样。文件夹里已有配置时，这台会换成它的样子，原来的先备份。不用注册，也不经过服务器。")
 		row("文件夹", func() {
 			dir := a.set.SyncDir
 			if dir == "" {
@@ -844,12 +845,47 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 			ui.Text(a.set.SyncAt.Local().Format("2006-01-02 15:04:05")).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(t.TextMuted))
 		})
 	}
+	if folder && a.syncTarget() != "" {
+		a.syncHere(t, a.hereStatusNow())
+	}
 	if folder && a.syncer.err != "" {
 		ui.Text(a.syncer.err).Style(s.FontSize(12), s.TextColor(k.down), s.Padding(0, 0, 8, 0))
 	}
 	if a.syncTarget() != "" && !a.syncer.signedOut {
 		a.syncSecretsSection(t, k)
 	}
+}
+
+// hereStatus is what syncHere shows.
+type hereStatus struct{ ask, wait bool }
+
+func (a *application) hereStatusNow() hereStatus {
+	return hereStatus{a.syncer.askHere, a.syncer.waits}
+}
+
+// syncHere makes every other machine's setup this one's, asked twice.
+func (a *application) syncHere(t *ui.Theme, st hereStatus) {
+	text := "让其他设备都变成这台的样子"
+	if st.ask {
+		text = "其他设备上的自选、图表、画线、警报和脚本会全部换成这台的，它们原来的会先备份。确定吗？"
+	} else if st.wait {
+		text = "下单栏、回放或自动交易开着，图表等关掉后再同步"
+	}
+	set := func(ask bool) func() {
+		return func() {
+			a.syncer.askHere = ask
+			a.publishUI()
+		}
+	}
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Padding(10, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Text(lang.T(text)).Style(s.FontSize(12.5), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0))
+		if st.ask {
+			ui.Button(lang.T("取消")).Label(lang.T("不换")).OnClick(set(false))
+			ui.PrimaryButton(lang.T("全部换成这台")).OnClick(a.syncFromHere)
+			return
+		}
+		ui.Button(lang.T("以这台为准")).OnClick(set(true))
+	})
 }
 
 // tradePage configures live trading's review dialogs and the strategy

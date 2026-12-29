@@ -31,8 +31,10 @@ import (
 // when it last changed. A machine merges the folder's items with its own, the
 // later of each winning, so that what two machines change apart is kept from
 // both. An item deleted leaves its stamp behind, for the others to delete it
-// too. The charts open and the windows stay each machine's own, but for the
-// indicators on them; the accounts too, unless the user sets a sync password: see sync_secrets.go.
+// too. Tabs are items as well, so every machine shows the same charts; the
+// windows beside them stay each machine's own, and the accounts too, unless
+// the user sets a sync password: see sync_secrets.go. A machine that joins
+// takes what is there in place of its own.
 
 // syncItem is one item: its value, none once deleted, and when it changed,
 // in Unix ms.
@@ -89,7 +91,11 @@ type syncer struct {
 	pending  bool                                           // a push waits for syncDelay
 	reading  bool                                           // the folder's file is being read
 	again    bool                                           // and is to be again after
-	joining  bool                                           // the target was just chosen: its first merge
+	joining  bool                                           // the target was just chosen: what it holds comes here
+	behind   bool                                           // the charts may not be the sync's yet
+	waits    bool                                           // as they cannot change now: see keepsCharts
+	override bool                                           // the setup here is to take the place of the sync's
+	askHere  bool                                           // and the user is asked whether it should
 	mod      string                                         // the file's rev as last merged, "" to look again
 	state    *syncState                                     // as last saved, nil until read
 	err      string                                         // why the folder does not sync
@@ -140,11 +146,53 @@ func syncKey(parts ...string) string {
 	return strings.Join(out, "/")
 }
 
-const orderKey, scriptPrefix, chartPrefix = "order/", "script/", "chart/"
+const orderKey, scriptPrefix, tabPrefix = "order/", "script/", "tab/"
 
-// chartKey is the item of the indicators on a tab's j-th chart.
-func chartKey(tab int64, j int) string {
-	return chartPrefix + idName(tab) + "/" + strconv.Itoa(j)
+// shownKey is the item of the tab shown and its active chart.
+const shownKey = "shown"
+
+type shownChart struct {
+	Tab    int64
+	Active int
+}
+
+// tabItem is t as its item has it: the charts its layout shows.
+func tabItem(t tabSettings) tabSettings {
+	t.ID, t.Active = 0, 0
+	t.Charts = slices.Clone(t.Charts[:min(len(t.Charts), layoutCells(t.Layout))])
+	for i := range t.Charts {
+		t.Charts[i].Indicators = append([]indicator{}, t.Charts[i].Indicators...)
+	}
+	return t
+}
+
+func ofTabs(key string) bool {
+	return strings.HasPrefix(key, tabPrefix) || key == orderKey+"tab" || key == shownKey
+}
+
+// tabsIn are the tabs items hold, in their order.
+func tabsIn(items map[string]syncItem) (out []tabSettings) {
+	var order []string
+	json.Unmarshal(items[orderKey+"tab"].V, &order)
+	for key, it := range items {
+		name, ok := strings.CutPrefix(key, tabPrefix)
+		id, err := strconv.ParseInt(name, 10, 64)
+		var t tabSettings
+		if !ok || it.V == nil || err != nil || json.Unmarshal(it.V, &t) != nil {
+			continue
+		}
+		t.ID = id
+		t.fix()
+		out = append(out, t)
+	}
+	place := func(t tabSettings) int {
+		if i := slices.Index(order, idName(t.ID)); i >= 0 {
+			return i
+		}
+		return len(order)
+	}
+	slices.SortFunc(out, func(x, y tabSettings) int { return cmp.Or(cmp.Compare(place(x), place(y)), cmp.Compare(x.ID, y.ID)) })
+	return out
 }
 
 // syncItems are the items s holds, by key.
@@ -220,11 +268,15 @@ func syncItems(s settings) (map[string]json.RawMessage, error) {
 		put(syncKey("workspace", w.Name), w)
 	}
 	order("workspace", names)
-	for _, t := range tabsOf(s) {
-		for j, c := range t.Charts[:min(len(t.Charts), layoutCells(t.Layout))] {
-			put(chartKey(t.ID, j), append([]indicator{}, c.Indicators...))
+	names = nil
+	for i, t := range tabsOf(s) {
+		names = append(names, idName(t.ID))
+		put(tabPrefix+idName(t.ID), tabItem(t))
+		if i == s.Tab {
+			put(shownKey, shownChart{t.ID, s.Active})
 		}
 	}
+	order("tab", names)
 
 	prefs, look, err := syncFields(s)
 	for _, f := range syncedPrefs {
@@ -451,9 +503,6 @@ func (a *application) changedSince(last *syncState, now map[string]json.RawMessa
 		out[key] = syncItem{v, max(at, out[key].T+1)}
 	}
 	for key, v := range now {
-		if strings.HasPrefix(key, chartPrefix) && last.Held[key] == "" && string(v) == "[]" {
-			continue // a chart new here, with nothing on it to tell
-		}
 		if last.Held[key] != syncSum(v) {
 			stamp(key, v)
 		}
@@ -472,8 +521,8 @@ func (a *application) changedSince(last *syncState, now map[string]json.RawMessa
 	return out
 }
 
-// joining are this machine's items as it joins a folder holding theirs, with
-// no sync before to tell what changed: both sides' are kept. Of one that
+// joining are this machine's items where the state of its last sync is lost,
+// so that nothing tells what changed: both sides' are kept. Of one that
 // both have, theirs stays, unless this machine wrote the folder last (ours).
 // What is only the default here adds nothing. One they deleted goes here
 // too when that was after since, this machine's last sync.
@@ -496,37 +545,22 @@ func joining(now map[string]json.RawMessage, theirs map[string]syncItem, since t
 	return out
 }
 
-// meetCharts puts into mine the indicators of both sides where a chart here
-// meets one of theirs for the first time, theirs first, and reports whether
-// a chart here gets any for it. After that the later change is both's.
-func meetCharts(mine map[string]syncItem, now map[string]json.RawMessage, theirs map[string]syncItem, last *syncState) (gets bool) {
-	same := func(x, y indicator) bool {
-		return x.Kind == y.Kind && slices.Equal(x.Params, y.Params) && x.Source == y.Source && x.Offset == y.Offset
+// overriding are theirs made what this machine has, all of it changed now:
+// what is only theirs is deleted. The accounts, sealed, are left alone.
+func overriding(now map[string]json.RawMessage, theirs map[string]syncItem) map[string]syncItem {
+	out := maps.Clone(theirs)
+	at := time.Now().UnixMilli()
+	for key, it := range theirs {
+		if _, ok := now[key]; !ok && it.V != nil && key != keyItem && !strings.HasPrefix(key, secretPrefix) {
+			out[key] = syncItem{nil, max(at, it.T+1)}
+		}
 	}
 	for key, v := range now {
-		it := theirs[key]
-		if !strings.HasPrefix(key, chartPrefix) || it.V == nil || last != nil && last.Held[key] != "" || bytes.Equal(it.V, v) {
-			continue
+		if it, ok := theirs[key]; !ok || !bytes.Equal(it.V, v) {
+			out[key] = syncItem{v, max(at, it.T+1)}
 		}
-		var here, both []indicator
-		if json.Unmarshal(it.V, &both) != nil || json.Unmarshal(v, &here) != nil {
-			continue
-		}
-		n := len(both)
-		for _, ind := range here {
-			if !slices.ContainsFunc(both, func(o indicator) bool { return same(ind, o) }) {
-				both = append(both, ind) // an ID kept twice is renumbered as it is shown
-			}
-		}
-		gets = true
-		if len(both) == n {
-			delete(mine, key)
-			continue
-		}
-		data, _ := json.Marshal(both)
-		mine[key] = syncItem{data, max(time.Now().UnixMilli(), it.T+1)}
 	}
-	return gets
+	return out
 }
 
 // mergeItems has the later of each item, whichever side has it.
@@ -675,7 +709,7 @@ func (a *application) chooseSyncDir(dir string) {
 }
 
 // startSync syncs the setup through target from now on. What it already
-// holds, from another machine, is merged with what is here (joinSync).
+// holds, from another machine, takes the place of what is here (joinSync).
 func (a *application) startSync(target string) {
 	a.set.SyncTo, a.set.SyncDir, a.set.SyncAt = "", target, time.Time{}
 	if target == googleTarget {
@@ -687,8 +721,8 @@ func (a *application) startSync(target string) {
 	a.pullSync()
 }
 
-// joinSync merges data, what the target the user just chose holds, with what
-// is here, which is kept in a backup first. It returns what takeSynced does.
+// joinSync makes data, what the target the user just chose holds, the setup
+// here, the one before kept in a backup. It returns what takeSynced does.
 func (a *application) joinSync(rev string, data []byte) []byte {
 	if _, _, err := parseSync(data); err != nil {
 		a.dropTarget()
@@ -706,9 +740,7 @@ func (a *application) joinSync(rev string, data []byte) []byte {
 	if a.syncer.err != "" {
 		a.notify(a.syncer.err, "")
 	} else if backup != "" {
-		a.notify(lang.F("已和同步来的配置合并，原来的备份在 %s", backup), "")
-	} else {
-		a.notify(lang.T("已和同步来的配置合并"), "")
+		a.notify(lang.F("已换成另一份配置，原来的备份在 %s", backup), "")
 	}
 	return out
 }
@@ -724,6 +756,7 @@ func (a *application) stopSync() {
 	a.syncer.err, a.syncer.state, a.syncer.mod = "", nil, ""
 	a.syncer.newKey, a.syncer.keyForm, a.syncer.keyErr, a.syncer.keyNote = false, false, "", ""
 	a.syncer.googleErr, a.syncer.signedOut = "", false
+	a.syncer.behind, a.syncer.waits, a.syncer.override, a.syncer.askHere = false, false, false, false
 	a.keepSyncKey(nil)
 	if path := a.syncStatePath(); path != "" {
 		os.Remove(path)
@@ -748,7 +781,7 @@ func (a *application) pushSoon() {
 
 // watchSync looks at the sync folder every syncEvery while OpenBar runs.
 func (a *application) watchSync() {
-	a.syncer.watching = true
+	a.syncer.watching, a.syncer.behind = true, true // closed before its charts could change, maybe
 	a.updateSyncWatch()
 }
 
@@ -773,6 +806,9 @@ func (a *application) updateSyncWatch() {
 		return
 	}
 	mod := s.mod
+	if s.behind { // look again until the charts can change
+		mod = ""
+	}
 	if s.folder != nil {
 		s.folder.mod.Store(&mod)
 		return
@@ -911,9 +947,6 @@ func (a *application) takeSynced(mod string, data []byte) (out []byte) {
 			a.syncer.mod = ""
 			return nil
 		}
-		if a.set.SyncAt.IsZero() {
-			a.renumber(theirs.Items)
-		}
 	}
 	now, err := a.syncNow()
 	if err != nil {
@@ -922,9 +955,22 @@ func (a *application) takeSynced(mod string, data []byte) (out []byte) {
 	}
 	var mine, merged map[string]syncItem
 	var take bool
-	if last == nil {
+	tabbed := func(items map[string]syncItem) bool { // not a version's from before tabs were items
+		return slices.ContainsFunc(slices.Collect(maps.Keys(items)), func(key string) bool { return ofTabs(key) && items[key].V != nil })
+	}
+	if a.syncer.override && data != nil {
+		a.keepSynced(theirs.Items)
+		mine = overriding(now, theirs.Items)
+		merged = mine
+	} else if last == nil && a.syncer.joining && len(theirs.Items) > 0 {
+		mine, take = map[string]syncItem{}, true
+		if !tabbed(theirs.Items) {
+			mine = joining(now, theirs.Items, time.Time{}, false)
+			maps.DeleteFunc(mine, func(key string, _ syncItem) bool { return !ofTabs(key) })
+		}
+		merged = mergeItems(mine, theirs.Items)
+	} else if last == nil {
 		mine = joining(now, theirs.Items, a.set.SyncAt, legacy && theirs.Saved.Equal(a.set.SyncAt))
-		meetCharts(mine, now, theirs.Items, nil)
 		merged = mergeItems(mine, theirs.Items)
 		take = len(theirs.Items) > 0
 	} else {
@@ -932,11 +978,17 @@ func (a *application) takeSynced(mod string, data []byte) (out []byte) {
 		if legacy { // from a machine yet to be updated: only what it adds
 			maps.DeleteFunc(theirs.Items, func(key string, _ syncItem) bool { _, ok := mine[key]; return ok })
 		}
-		take = meetCharts(mine, now, theirs.Items, last)
+		if tabbed(theirs.Items) && !slices.ContainsFunc(slices.Collect(maps.Keys(last.Held)), ofTabs) { // synced first by a version that left them out
+			maps.DeleteFunc(mine, func(key string, _ syncItem) bool { return ofTabs(key) })
+		}
 		merged = mergeItems(mine, theirs.Items)
 		for key, it := range merged {
 			take = take || !bytes.Equal(it.V, mine[key].V)
 		}
+	}
+	if a.syncer.behind {
+		a.syncer.waits = a.keepsCharts(tabsIn(merged), merged)
+		take = take || !a.syncer.waits
 	}
 	key := a.syncKey()
 	if key != nil {
@@ -975,6 +1027,7 @@ func (a *application) takeSynced(mod string, data []byte) (out []byte) {
 		}
 	}
 
+	a.syncer.override = false
 	doc := syncDoc{App: bundleApp, Version: syncVersion, Saved: theirs.Saved, Items: merged}
 	a.syncer.err, a.syncer.mod = "", mod
 	if data == nil || legacy || !sameItems(merged, theirs.Items) {
@@ -1012,63 +1065,6 @@ func (a *application) takeSynced(mod string, data []byte) (out []byte) {
 	return out
 }
 
-// renumber gives this machine's drawings, alerts and notes new IDs where
-// theirs has another under the same: until version 2 each machine counted
-// its own from 1.
-func (a *application) renumber(theirs map[string]syncItem) {
-	taken := func(id int64, v any, parts ...string) bool {
-		it, ok := theirs[syncKey(append(parts, idName(id))...)]
-		if id >= 1<<32 { // nextID's: the same thing on both
-			return false
-		}
-		data, _ := json.Marshal(v)
-		return ok && !bytes.Equal(it.V, data)
-	}
-	moved := map[int64]int64{}
-	drawings := map[string][]drawing{}
-	for sym, ds := range a.set.Drawings {
-		ds = cloneDrawings(ds)
-		for i := range ds {
-			if d := &ds[i]; taken(d.ID, *d, "draw", sym) {
-				moved[d.ID] = a.newID()
-				d.ID = moved[d.ID]
-			}
-		}
-		drawings[sym] = ds
-	}
-	a.set.Drawings = drawings
-	if len(moved) > 0 {
-		for _, c := range a.allCells() {
-			a.on(c, a.forgetDrawings)
-		}
-	}
-	a.set.Alerts = slices.Clone(a.set.Alerts)
-	for i := range a.set.Alerts {
-		al := &a.set.Alerts[i]
-		if id, ok := moved[al.Drawing]; ok {
-			al.Drawing = id
-		}
-		shared := withoutWebhooks([]priceAlert{*al})[0]
-		shared.LastBarT, shared.Met = 0, false
-		if taken(al.ID, shared, "alert") {
-			a.alertID = nextID(a.alertID)
-			al.ID = a.alertID
-		}
-	}
-	notes := map[string][]chartNote{}
-	for sym, ns := range a.set.Notes {
-		ns = slices.Clone(ns)
-		for i := range ns {
-			if taken(ns[i].ID, ns[i], "note", sym) {
-				a.noteID = nextID(a.noteID)
-				ns[i].ID = a.noteID
-			}
-		}
-		notes[sym] = ns
-	}
-	a.set.Notes = notes
-}
-
 // forgetDrawings drops the chart's undo steps and its selection, its
 // market's drawings having come from elsewhere: a step back would undo what
 // the other machine did, and the selected one's toolbar edits the old list.
@@ -1076,7 +1072,7 @@ func (a *application) forgetDrawings() {
 	a.undo, a.redo, a.lastEdit, a.sel = nil, nil, "", 0
 }
 
-// applySynced makes the setup hold items, the charts staying as they are.
+// applySynced makes the setup hold items.
 func (a *application) applySynced(items map[string]syncItem) error {
 	next, err := withSynced(a.set, items)
 	if err != nil {
@@ -1095,7 +1091,8 @@ func (a *application) applySynced(items map[string]syncItem) error {
 			a.on(c, a.forgetDrawings)
 		}
 	}
-	a.in(a.mainWindow(), func() { a.applyCharts(items) })
+	a.in(a.mainWindow(), func() { a.syncer.waits = a.applyTabs(items) })
+	a.syncer.behind = a.syncer.waits
 	a.nextID = max(a.nextID, maxDrawingID(a.set.Drawings, a.set.Alerts))
 	a.alertID, a.noteID = max(a.alertID, maxAlertID(a.set.Alerts)), max(a.noteID, maxNoteID(a.set.Notes))
 	if a.stopWatch != nil && !slices.Equal(before, a.quotedSymbols()) {
@@ -1104,45 +1101,193 @@ func (a *application) applySynced(items map[string]syncItem) error {
 	return nil
 }
 
-// applyCharts puts items' indicators on the charts they are of. A chart a
-// strategy trades on by itself keeps its own, as does one where the strategy
-// picked to trade would become another under the same ID.
-func (a *application) applyCharts(items map[string]syncItem) {
-	trading, picked := map[*cell]bool{}, map[int64]bool{a.set.AutoTrade.IndID: true}
-	for _, run := range a.runningAutoRuns() {
-		trading[a.autoRunCell(run)] = true
+// applyTabs makes the tabs those of items, and reports whether they are to
+// wait instead: see keepsCharts. Charts that stay on their market keep their
+// bars and their view.
+func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
+	next := tabsIn(items)
+	if len(next) == 0 {
+		return false
 	}
-	for _, run := range a.allAutoRuns() {
-		picked[run.IndID] = true
+	if a.keepsCharts(next, items) {
+		return true
 	}
-	swaps := func(from, to []indicator) bool {
-		return slices.ContainsFunc(from, func(x indicator) bool {
-			k, _ := kindOf(x.Kind)
-			return picked[x.ID] && strategyKindUsable(k) &&
-				slices.ContainsFunc(to, func(y indicator) bool { return y.ID == x.ID && y.Kind != x.Kind })
-		})
-	}
-	for i, t := range a.tabs {
-		cells := t.cells
-		if i == a.set.Tab {
-			cells = a.cells
+	a.captureTab()
+	was := a.tabs[a.set.Tab]
+	at, active := shownIn(next, items, was)
+	oldLayout, oldSplits, oldCells := was.Layout, was.Splits, len(a.cells)
+	a.opening = true
+	var tabs []*tab
+	for _, ts := range next {
+		i := slices.IndexFunc(a.tabs, func(t *tab) bool { return t.ID == ts.ID })
+		if i < 0 {
+			t := &tab{tabSettings: ts}
+			for _, cs := range ts.Charts {
+				t.cells = append(t.cells, newCell(cloneChart(cs), a.set.Chart))
+			}
+			tabs = append(tabs, t)
+			continue
 		}
-		for j, c := range cells {
-			var inds []indicator
-			it := items[chartKey(t.ID, j)]
-			if it.V == nil || trading[c] || json.Unmarshal(it.V, &inds) != nil {
+		t := a.tabs[i]
+		shown := min(len(t.cells), layoutCells(t.Layout))
+		for j, cs := range ts.Charts {
+			fresh := newCell(cloneChart(cs), a.set.Chart)
+			if j >= len(t.cells) {
+				t.cells = append(t.cells, fresh)
 				continue
 			}
-			if inds = fixIndicators(inds); swaps(c.indicators, inds) || sameJSON(inds, append([]indicator{}, c.indicators...)) {
+			c := t.cells[j]
+			moved := c.symbol != cs.Symbol || c.interval != cs.Interval
+			if !moved && sameJSON(c.saved(), fresh.saved()) {
+				continue
+			}
+			if moved && (t != was || j >= shown) { // opened once it shows
+				a.on(c, a.park)
+				t.cells[j] = fresh
 				continue
 			}
 			a.on(c, func() {
-				a.indicators = inds
+				a.stopCompares()
+				c.indicators, c.compares = fresh.indicators, fresh.compares
+				c.indCollapsed, c.compareAutoPct = fresh.indCollapsed, fresh.compareAutoPct
 				clear(a.series)
 				clear(a.paneViews)
+				if moved {
+					a.open(cs.Symbol, cs.Interval)
+				} else if t == was {
+					a.loadCompares()
+				}
 			})
 		}
+		for j := len(ts.Charts); j < shown; j++ {
+			a.on(t.cells[j], func() {
+				a.park()
+				a.bars = nil // loaded again when it shows
+			})
+		}
+		ts.Active = min(t.Active, len(ts.Charts)-1)
+		t.tabSettings = ts
+		tabs = append(tabs, t)
 	}
+	for _, t := range a.tabs {
+		if !slices.Contains(tabs, t) {
+			for _, c := range t.cells {
+				a.on(c, a.park)
+			}
+		}
+	}
+	a.tabs, a.set.Tabs = tabs, nil
+	for _, t := range tabs {
+		a.set.Tabs = append(a.set.Tabs, t.tabSettings)
+	}
+	t := tabs[at]
+	t.Active = active
+	if t == was && t.Layout == oldLayout && len(t.cells) == oldCells && sameJSON(t.Splits, oldSplits) {
+		a.set.Tab, a.set.Sync = at, t.Sync
+		a.setActive(active)
+	} else {
+		a.showCaptured(at)
+		a.phoneOneChart()
+	}
+	a.opening = false
+	return false
+}
+
+// shownIn is which of next items show and its active chart, else the one
+// shown here, was, or the first.
+func shownIn(next []tabSettings, items map[string]syncItem, was *tab) (at, active int) {
+	var s shownChart
+	json.Unmarshal(items[shownKey].V, &s)
+	at = slices.IndexFunc(next, func(t tabSettings) bool { return t.ID == s.Tab })
+	if at < 0 {
+		s.Active = was.Active
+		at = max(slices.IndexFunc(next, func(t tabSettings) bool { return t.ID == was.ID }), 0)
+	}
+	return at, min(max(s.Active, 0), len(next[at].Charts)-1)
+}
+
+// keepsCharts is whether the charts here stay as they are for now, though
+// next differs: a replay is on, a strategy trades by itself, or the order bar
+// is open and another market would come under it. So they do where a strategy
+// picked to trade would become another under the same ID.
+func (a *application) keepsCharts(next []tabSettings, items map[string]syncItem) bool {
+	if len(next) == 0 {
+		return false
+	}
+	main := a.mainWindow()
+	cur := a.current()
+	same := len(next) == len(cur.Tabs)
+	for i := range next {
+		same = same && next[i].ID == cur.Tabs[i].ID && sameJSON(tabItem(next[i]), tabItem(cur.Tabs[i]))
+	}
+	at, active := shownIn(next, items, a.tabs[a.set.Tab])
+	if same && at == a.set.Tab && active == main.active {
+		return false
+	}
+	if len(a.runningAutoRuns()) > 0 || slices.ContainsFunc(a.allCells(), func(c *cell) bool { return c.replay.active || c.replay.picking }) ||
+		a.realTrade.On && next[at].Charts[active].Symbol != main.cells[main.active].symbol {
+		return true
+	}
+	picked := map[int64]bool{a.set.AutoTrade.IndID: true}
+	for _, run := range a.allAutoRuns() {
+		picked[run.IndID] = true
+	}
+	for _, t := range next {
+		i := slices.IndexFunc(cur.Tabs, func(o tabSettings) bool { return o.ID == t.ID })
+		if i < 0 {
+			continue
+		}
+		for j, cs := range t.Charts[:min(len(t.Charts), len(cur.Tabs[i].Charts))] {
+			for _, x := range cur.Tabs[i].Charts[j].Indicators {
+				k, _ := kindOf(x.Kind)
+				if picked[x.ID] && strategyKindUsable(k) && slices.ContainsFunc(cs.Indicators, func(y indicator) bool { return y.ID == x.ID && y.Kind != x.Kind }) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// syncFromHere makes the setup here every other machine's.
+func (a *application) syncFromHere() {
+	a.syncer.askHere, a.syncer.override = false, true
+	a.pullSync()
+	a.publishUI()
+}
+
+// keepSynced writes the setup items hold beside the settings, as a file 导入
+// takes, before this machine's replaces it everywhere.
+func (a *application) keepSynced(items map[string]syncItem) {
+	if a.file == "" {
+		return
+	}
+	s, err := withSynced(a.set, items)
+	if tabs := tabsIn(items); len(tabs) > 0 {
+		s.Layout, s.Charts, s.Active, s.Sync = tabs[0].Layout, tabs[0].Charts, 0, tabs[0].Sync
+	}
+	b := configBundle{App: bundleApp, Version: bundleVersion, Saved: time.Now().UTC(), Scripts: map[string]string{}}
+	if err == nil {
+		b.Settings, err = json.Marshal(machineOwn(s, settings{}))
+	}
+	for key, it := range items {
+		var src string
+		if name, ok := strings.CutPrefix(key, scriptPrefix); ok && json.Unmarshal(it.V, &src) == nil {
+			if name, err := url.PathUnescape(name); err == nil {
+				b.Scripts[name] = src
+			}
+		}
+	}
+	data, err2 := json.MarshalIndent(b, "", "  ")
+	path := filepath.Join(filepath.Dir(a.file), "OpenBar-synced-backup.json")
+	if err = errors.Join(err, err2); err == nil {
+		err = writeAtomic(path, data, 0o600)
+	}
+	if err != nil {
+		a.notify(lang.F("备份没写成：%s", err), "")
+		return
+	}
+	a.notify(lang.F("其他设备会换成这台的样子，它们原来的备份在 %s", path), "")
 }
 
 // applyScripts makes the scripts' folder hold items' scripts. One deleted

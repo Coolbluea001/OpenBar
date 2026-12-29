@@ -18,19 +18,25 @@ func TestWatchSyncPostsOnlyForChangedFolder(t *testing.T) {
 		a := testApp()
 		a.spawn = spawnSync
 		var posts atomic.Int32
-		count := func(func()) { posts.Add(1) }
+		var joining atomic.Bool
 		run := a.post
-		a.post = count
+		a.post = func(fn func()) {
+			if joining.Load() {
+				run(fn)
+				return
+			}
+			posts.Add(1)
+		}
 		a.watchSync()
 		wait := func() { time.Sleep(syncEvery + time.Millisecond); synctest.Wait() }
 		wait()
 		if posts.Load() != 0 {
 			t.Fatal("disabled sync posted work")
 		}
-		a.post = run
+		joining.Store(true)
 		a.chooseSyncDir(dir)
 		defer a.stopSync()
-		a.post = count
+		joining.Store(false)
 		path := filepath.Join(dir, syncFile)
 		if _, err := os.Stat(path); err != nil {
 			t.Fatal(err)

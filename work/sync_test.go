@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -57,7 +59,7 @@ func linePrices(a *application, sym string) (out []float64) {
 }
 
 // What two machines change apart, neither having seen the other's, is kept
-// from both, a deletion too; the charts each has open stay.
+// from both, a deletion too; a chart moved on one moves on the other.
 func TestSyncMergesChangesMadeApart(t *testing.T) {
 	noSyncDelay(t)
 	dir, away := t.TempDir(), t.TempDir()
@@ -106,8 +108,8 @@ func TestSyncMergesChangesMadeApart(t *testing.T) {
 	if !slices.Equal(a.set.Watch, b.set.Watch) {
 		t.Errorf("the orders differ: %v, %v", a.set.Watch, b.set.Watch)
 	}
-	if a.cells[0].symbol != "BTCUSDT" || b.cells[0].symbol != "SOLUSDT" {
-		t.Errorf("the charts moved to %s and %s", a.cells[0].symbol, b.cells[0].symbol)
+	if a.cells[0].symbol != "SOLUSDT" || b.cells[0].symbol != "SOLUSDT" {
+		t.Errorf("the charts are of %s and %s", a.cells[0].symbol, b.cells[0].symbol)
 	}
 	held, _ := os.ReadFile(file)
 	for range 2 {
@@ -143,40 +145,32 @@ func TestSyncOverwrittenFileHeals(t *testing.T) {
 	}
 }
 
-// Joining a folder keeps both sides' drawings, alerts and notes though each
-// machine counted its own from 1, an alert staying with its line; the watchlist
-// a new install starts with adds nothing.
-func TestSyncJoinKeepsBothSides(t *testing.T) {
+// Joining a folder makes this machine what the folder holds, not a mix of the
+// two: its own setup goes to a backup and nothing of it to the folder.
+func TestSyncJoinTakesTheFolders(t *testing.T) {
 	noSyncDelay(t)
 	dir := t.TempDir()
-	own := func(price float64) *application {
+	own := func(sym string, price float64) *application {
 		a := syncMachine(t, "")
+		a.set.Watch = []string{sym}
 		a.set.Drawings = map[string][]drawing{"BTCUSDT": {lineAt(1, price)}}
 		a.set.Alerts = []priceAlert{{ID: 1, Symbol: "BTCUSDT", Price: price, Cond: "cross", Drawing: 1, Active: true}}
-		a.set.Notes = map[string][]chartNote{"BTCUSDT": {{ID: 1, Text: "note", Price: price, CreatedAt: 1}}}
+		a.on(a.activeCell(), func() { a.open(sym, "1h") })
 		return a
 	}
-	a, b := own(10), own(20)
-	a.set.Watch = []string{"US:NVDA"}
-	b.set.Watch = defaultSettings().Watch
+	a, b := own("AAAUSDT", 10), own("BBBUSDT", 20)
+	b.addTab(tabSettings{Charts: []chartSettings{{Symbol: "CCCUSDT", Interval: "1h"}}})
 	a.chooseSyncDir(dir)
 	b.chooseSyncDir(dir)
 	a.pullSync()
 	for name, m := range map[string]*application{"a": a, "b": b} {
-		if got := linePrices(m, "BTCUSDT"); !slices.Equal(got, []float64{10, 20}) {
-			t.Errorf("%s has the lines at %v", name, got)
-		}
-		if len(m.set.Alerts) != 2 || len(m.set.Notes["BTCUSDT"]) != 2 || !slices.Equal(m.set.Watch, []string{"US:NVDA"}) {
-			t.Errorf("%s: %d alerts, %d notes, watching %v", name, len(m.set.Alerts), len(m.set.Notes["BTCUSDT"]), m.set.Watch)
-		}
-		for _, al := range m.set.Alerts {
-			i := slices.IndexFunc(m.set.Drawings["BTCUSDT"], func(d drawing) bool { return d.ID == al.Drawing })
-			if i < 0 || m.set.Drawings["BTCUSDT"][i].Pts[0].P != al.Price {
-				t.Errorf("%s: the alert at %v lost its line", name, al.Price)
-			}
+		if got := linePrices(m, "BTCUSDT"); !slices.Equal(got, []float64{10}) || len(m.set.Alerts) != 1 || m.set.Alerts[0].Price != 10 ||
+			!slices.Equal(m.set.Watch, []string{"AAAUSDT"}) || len(m.tabs) != 1 || m.activeCell().symbol != "AAAUSDT" {
+			t.Errorf("%s: lines %v, %d alerts, watching %v, %d tabs, on %s", name, got, len(m.set.Alerts), m.set.Watch, len(m.tabs), m.activeCell().symbol)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(b.file), "OpenBar-backup.json")); err != nil {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(b.file), "OpenBar-backup.json"))
+	if err != nil || !strings.Contains(string(data), "BBBUSDT") {
 		t.Error("no backup of the setup before it joined:", err)
 	}
 }
@@ -333,113 +327,194 @@ func TestNextID(t *testing.T) {
 	}
 }
 
-// The indicators on the charts are the same on every machine, each keeping
-// its own market: what both had when they met stays, then the later change is
-// both's. A tab opened on one is that one's, wherever it stands.
-func TestSyncChartIndicators(t *testing.T) {
-	noSyncDelay(t)
-	kinds := func(c *cell) string {
-		var out []string
-		for _, ind := range c.indicators {
-			out = append(out, ind.Kind)
+// lookOf is what the tabs of m show, the one shown marked.
+func lookOf(m *application) string {
+	var out []string
+	for i, t := range m.current().Tabs {
+		line := cmp.Or(t.Layout, "s")
+		for _, c := range t.Charts[:layoutCells(t.Layout)] {
+			line += " " + c.Symbol + "@" + c.Interval
+			for _, ind := range c.Indicators {
+				line += "+" + ind.Kind
+			}
 		}
-		return strings.Join(out, " ")
+		if i == m.set.Tab {
+			line += fmt.Sprint(" *", m.active)
+		}
+		out = append(out, line)
 	}
-	add := func(a *application, kind string) {
-		k, _ := kindOf(kind)
-		a.addIndicator(k)
-		a.indDialog, a.indEditing, a.indList = false, false, false
-		a.save()
-	}
+	return strings.Join(out, " | ")
+}
+
+// Every machine shows the same charts: a market, a bar size, indicators, a
+// layout and tabs changed on either are the other's.
+func TestSyncCharts(t *testing.T) {
+	noSyncDelay(t)
 	dir := t.TempDir()
-	a, b := syncMachine(t, ""), syncMachine(t, "")
-	add(a, "ema")
-	add(a, "vwap")
-	add(b, "ema")
-	add(b, "rsi")
-	b.activeCell().symbol = "ETHUSDT"
-	a.chooseSyncDir(dir)
-	b.chooseSyncDir(dir)
-	a.pullSync()
-	if x, y := kinds(a.cells[0]), kinds(b.cells[0]); x != "ema vwap rsi" || x != y || a.cells[0].symbol != "BTCUSDT" || b.cells[0].symbol != "ETHUSDT" {
-		t.Fatalf("met: %q of %s, %q of %s", x, a.cells[0].symbol, y, b.cells[0].symbol)
+	a, b := syncMachine(t, dir), syncMachine(t, dir)
+	ema := indicator{ID: 1, Kind: "ema"}
+	rsi := indicator{ID: 2, Kind: "rsi"}
+	step := func(from, to *application, want string, change func()) {
+		t.Helper()
+		change()
+		from.save()
+		to.pullSync()
+		if x, y := lookOf(from), lookOf(to); x != want || y != want {
+			t.Fatalf("changed to %q, the other %q, want %q", x, y, want)
+		}
 	}
-	ids := map[int64]bool{}
-	for _, ind := range a.cells[0].indicators {
-		ids[ind.ID] = true
+	step(a, b, "s ETHUSDT@4h *0", func() { a.open("ETHUSDT", "4h") })
+	step(b, a, "s ETHUSDT@4h+ema+rsi *0", func() { b.indicators = fixIndicators([]indicator{ema, rsi}) })
+	step(a, b, "s ETHUSDT@4h+rsi *0", func() { a.indicators = fixIndicators([]indicator{rsi}) })
+	step(b, a, "2h ETHUSDT@4h+rsi SOLUSDT@1h+rsi *1", func() {
+		b.setLayout("2h")
+		b.setActive(1)
+		b.open("SOLUSDT", "1h")
+	})
+	step(a, b, "2h ETHUSDT@4h+rsi SOLUSDT@1h+rsi | s BTCUSDT@1h *0", func() {
+		a.addTab(tabSettings{Charts: []chartSettings{{Symbol: "BTCUSDT", Interval: "1h"}}})
+	})
+	step(b, a, "s BTCUSDT@1h | 2h ETHUSDT@4h+rsi SOLUSDT@1h+rsi *1", func() {
+		b.moveTab(1, 0)
+		b.showTab(1)
+	})
+	step(a, b, "2h ETHUSDT@4h+rsi SOLUSDT@1h+rsi *1", func() { a.closeTab(0) })
+	step(b, a, "s ETHUSDT@4h+rsi *0", func() { b.setLayout("") })
+	if len(a.feeds) != 1 || len(b.feeds) != 1 {
+		t.Errorf("%d and %d markets still followed for one chart", len(a.feeds), len(b.feeds))
 	}
-	if len(ids) != 3 {
-		t.Fatalf("IDs %v", ids)
+	held, _ := os.ReadFile(filepath.Join(dir, syncFile))
+	for range 2 {
+		a.pullSync()
+		b.pullSync()
 	}
-
-	a.indicators = nil
-	a.save()
-	b.pullSync()
-	if got := kinds(b.cells[0]); got != "" {
-		t.Fatalf("taken off there, here still %q", got)
-	}
-
-	add(a, "vwap")
-	b.pullSync()
-	first := b.cells[0]
-	for m, kind := range map[*application]string{a: "ema", b: "rsi"} {
-		m.addTab(tabSettings{Charts: []chartSettings{{Symbol: "SOLUSDT", Interval: "1h"}}})
-		add(m, kind)
-	}
-	b.moveTab(1, 0)
-	a.pullSync()
-	b.pullSync()
-	if x, y, z := kinds(a.activeCell()), kinds(first), kinds(b.activeCell()); x != "ema" || y != "vwap" || z != "rsi" {
-		t.Fatalf("each with a tab of its own: %q; %q and %q", x, y, z)
+	if now, _ := os.ReadFile(filepath.Join(dir, syncFile)); string(now) != string(held) {
+		t.Error("alike, they go on writing")
 	}
 }
 
-// Two machines that synced before the charts' indicators did keep what each
-// has on its chart, whichever is updated first.
-func TestSyncChartIndicatorsAfterUpdate(t *testing.T) {
+// With the order bar open no other machine changes the market under it, nor
+// a chart in a replay or trading by itself; it catches up after.
+func TestSyncChartsWait(t *testing.T) {
+	noSyncDelay(t)
+	dir := t.TempDir()
+	a, b := syncMachine(t, dir), syncMachine(t, dir)
+	for name, busy := range map[string]func(on bool){
+		"order bar": func(on bool) { b.realTrade.On = on },
+		"replay":    func(on bool) { b.activeCell().replay.active = on },
+		"auto": func(on bool) {
+			b.autoTrade = autoTradeRuntime{Key: "run", Symbol: b.symbol, Interval: b.interval, On: on}
+		},
+	} {
+		was := b.symbol
+		to := "ETHUSDT"
+		if was == to {
+			to = "SOLUSDT"
+		}
+		busy(true)
+		a.set.Watch = append(a.set.Watch, name)
+		a.open(to, "1h")
+		a.save()
+		b.pullSync()
+		if b.symbol != was || !b.syncer.waits || !slices.Contains(b.set.Watch, name) {
+			t.Fatalf("%s: on %s, waits %v, watching %v", name, b.symbol, b.syncer.waits, b.set.Watch)
+		}
+		b.syncer.watching = true
+		b.updateSyncWatch()
+		if b.syncer.folder == nil || *b.syncer.folder.mod.Load() != "" {
+			t.Fatalf("%s: it does not look again until it is over", name)
+		}
+		b.syncer.unwatch()
+		b.syncer.watching = false
+		b.save()
+		a.pullSync()
+		if a.symbol != to {
+			t.Fatalf("%s: the one waiting put the other back on %s", name, a.symbol)
+		}
+		busy(false)
+		b.pullSync()
+		if b.symbol != to || b.syncer.waits {
+			t.Fatalf("%s over: on %s, waits %v", name, b.symbol, b.syncer.waits)
+		}
+	}
+}
+
+// 以这台为准, asked twice, makes the others what this machine is; what they
+// had is in a file 导入 takes.
+func TestSyncFromHere(t *testing.T) {
+	noSyncDelay(t)
+	dir := t.TempDir()
+	a := syncMachine(t, "")
+	a.set.Watch = []string{"OLD"}
+	a.chooseSyncDir(dir)
+	b := syncMachine(t, dir)
+	b.set.SyncDir = "" // away for a while
+	b.set.Watch = []string{"MINE"}
+	b.open("ETHUSDT", "1h")
+	a.set.Watch = []string{"OLD", "NEWER"}
+	a.set.Drawings = map[string][]drawing{"OLD": {lineAt(a.newID(), 1)}}
+	a.save()
+	b.set.SyncDir = dir
+
+	tb := syncPageOf(t, b)
+	click(t, tb, "以这台为准")
+	if b.syncer.override || !tb.HasText("全部换成这台") {
+		t.Fatalf("not asked first: %v", tb.Texts())
+	}
+	shot(t, tb, "sync-from-here")
+	click(t, tb, "全部换成这台")
+	a.pullSync()
+	for name, m := range map[string]*application{"a": a, "b": b} {
+		if !slices.Equal(m.set.Watch, []string{"MINE"}) || len(m.set.Drawings["OLD"]) != 0 || m.symbol != "ETHUSDT" {
+			t.Errorf("%s: watching %v, on %s", name, m.set.Watch, m.symbol)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(b.file), "OpenBar-synced-backup.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, s, err := parseBundle(data); err != nil || !slices.Equal(s.Watch, []string{"OLD", "NEWER"}) || len(s.Drawings["OLD"]) != 1 {
+		t.Errorf("the backup: %v, watching %v", err, s.Watch)
+	}
+}
+
+// Machines that synced before tabs did take the charts of the first updated.
+func TestSyncChartsAfterUpdate(t *testing.T) {
 	noSyncDelay(t)
 	dir := t.TempDir()
 	a, b := syncMachine(t, dir), syncMachine(t, dir)
 	b.pullSync()
-	a.pullSync()
-	forget := func(items map[string]syncItem) {
-		maps.DeleteFunc(items, func(key string, _ syncItem) bool { return strings.HasPrefix(key, chartPrefix) })
-	}
-	for i, m := range []*application{a, b} {
+	for _, m := range []*application{a, b} {
 		st := m.lastSync()
-		forget(st.Items)
-		maps.DeleteFunc(st.Held, func(key, _ string) bool { return strings.HasPrefix(key, chartPrefix) })
-		m.indicators = []indicator{newIndicatorOf(t, []string{"ema", "rsi"}[i])}
+		maps.DeleteFunc(st.Items, func(key string, _ syncItem) bool { return ofTabs(key) })
+		maps.DeleteFunc(st.Held, func(key, _ string) bool { return ofTabs(key) })
 	}
+	file := filepath.Join(dir, syncFile)
+	doc, _, _ := parseSync([]byte(readText(t, file)))
+	maps.DeleteFunc(doc.Items, func(key string, _ syncItem) bool { return ofTabs(key) })
+	data, _ := json.Marshal(doc)
+	write(t, file, string(data))
+	a.symbol, b.symbol = "ETHUSDT", "SOLUSDT"
 	a.save()
 	b.pullSync()
 	a.pullSync()
-	for _, m := range []*application{a, b} {
-		if inds := m.cells[0].indicators; len(inds) != 2 || inds[0].Kind != "ema" || inds[1].Kind != "rsi" || inds[0].ID == inds[1].ID {
-			t.Fatalf("after the update: %+v", inds)
-		}
-	}
-	held, _ := os.ReadFile(filepath.Join(dir, syncFile))
-	b.pullSync()
-	a.pullSync()
-	if now, _ := os.ReadFile(filepath.Join(dir, syncFile)); string(now) != string(held) {
-		t.Fatal("they go on writing to each other")
+	if x, y := lookOf(a), lookOf(b); x != "s ETHUSDT@1h *0" || x != y {
+		t.Fatalf("after the update: %q and %q", x, y)
 	}
 }
 
-func newIndicatorOf(t *testing.T, kind string) indicator {
+func readText(t *testing.T, file string) string {
 	t.Helper()
-	inds := fixIndicators([]indicator{{ID: 1, Kind: kind}})
-	if len(inds) != 1 {
-		t.Fatalf("no %s", kind)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return inds[0]
+	return string(data)
 }
 
-// A chart trading by itself keeps its indicators, and one whose strategy
-// picked to trade would become another; the signals' webhook is switched on
-// by machine.
-func TestSyncChartsLeaveTradingAlone(t *testing.T) {
+// A strategy picked to trade never becomes another under the same ID; the
+// signals' webhook is switched on by machine.
+func TestSyncLeavesThePickedStrategy(t *testing.T) {
 	a := syncMachine(t, "")
 	var strategies []string
 	for i := range indKinds {
@@ -447,28 +522,13 @@ func TestSyncChartsLeaveTradingAlone(t *testing.T) {
 			strategies = append(strategies, indKinds[i].key)
 		}
 	}
-	k, _ := kindOf(strategies[0])
-	a.addIndicator(k)
-	c := a.activeCell()
-	id := c.indicators[0].ID
-	put := func(inds ...indicator) {
-		data, _ := json.Marshal(inds)
-		a.applyCharts(map[string]syncItem{chartKey(1, 0): {V: data, T: 1}})
-	}
-	a.set.AutoTrade.IndID = id
-	put(indicator{ID: id, Kind: strategies[1]})
-	if c.indicators[0].Kind != strategies[0] {
-		t.Fatalf("the strategy picked became %s", c.indicators[0].Kind)
-	}
-	a.autoTrade = autoTradeRuntime{Key: "run", IndID: id, Symbol: c.symbol, Interval: c.interval, On: true}
-	put()
-	if len(c.indicators) != 1 {
-		t.Fatal("the strategy trading was taken off")
-	}
-	a.autoTrade, a.set.AutoTrade.IndID = autoTradeRuntime{}, 0
-	put()
-	if len(c.indicators) != 0 {
-		t.Fatal("stopped, it stayed")
+	a.indicators = fixIndicators([]indicator{{ID: 1, Kind: strategies[0]}})
+	a.set.AutoTrade.IndID = 1
+	tab := a.current().Tabs[0]
+	tab.Charts = []chartSettings{{Symbol: a.symbol, Interval: a.interval, Indicators: []indicator{{ID: 1, Kind: strategies[1]}}}}
+	data, _ := json.Marshal(tabItem(tab))
+	if wait := a.applyTabs(map[string]syncItem{tabPrefix + idName(tab.ID): {V: data, T: 1}}); !wait || a.indicators[0].Kind != strategies[0] {
+		t.Fatalf("the strategy picked became %s", a.indicators[0].Kind)
 	}
 
 	a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook = true, "https://example.com/hook"
@@ -479,4 +539,23 @@ func TestSyncChartsLeaveTradingAlone(t *testing.T) {
 	if err := a.applySecrets(map[string][]byte{"secret/set/auto": []byte(`{"AutoTrade":{"SignalWebhook":"https://example.com/new"}}`)}); err != nil || !a.set.AutoTrade.SignalHook || a.set.AutoTrade.SignalWebhook != "https://example.com/new" {
 		t.Fatalf("took %+v, %v", a.set.AutoTrade, err)
 	}
+}
+
+// A phone shows one chart of a computer's several.
+func TestSyncedLayoutOnPhone(t *testing.T) {
+	noSyncDelay(t)
+	dir := t.TempDir()
+	a := syncMachine(t, dir)
+	a.setLayout("2h")
+	a.setActive(1)
+	a.open("ETHUSDT", "1h")
+	a.save()
+	b, tt := phoneApp(393, 759)
+	b.indDir, b.file, b.spawn = t.TempDir(), filepath.Join(t.TempDir(), "settings.json"), spawnSync
+	b.chooseSyncDir(dir)
+	tt.Frame()
+	if b.maxed != 1 || b.symbol != "ETHUSDT" || !tt.HasText("ETH") {
+		t.Fatalf("chart %d alone, on %s: %v", b.maxed, b.symbol, tt.Texts())
+	}
+	shot(t, tt, "phone-synced")
 }

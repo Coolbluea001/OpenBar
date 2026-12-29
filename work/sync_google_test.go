@@ -266,7 +266,7 @@ func TestGoogleSync(t *testing.T) {
 	b.setSyncPassword(testSyncPassword, true)
 	a.pullSync()
 	for _, m := range []*application{a, b} {
-		if watch := slices.Sorted(slices.Values(m.set.Watch)); !slices.Equal(watch, []string{"AAA", "BBB"}) || m.set.Oanda.Token != "PLAIN-OANDA" {
+		if watch := slices.Sorted(slices.Values(m.set.Watch)); !slices.Equal(watch, []string{"AAA"}) || m.set.Oanda.Token != "PLAIN-OANDA" {
 			t.Fatalf("watching %v, OANDA %q, %q", watch, m.set.Oanda.Token, m.syncer.err)
 		}
 	}
