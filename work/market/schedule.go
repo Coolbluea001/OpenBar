@@ -66,13 +66,21 @@ var (
 	weekdaysSunThu = [7]bool{true, true, true, true, true, false, false}
 )
 
+// opensTheEveBefore is whether in's day opens at 18:00 in New York the evening
+// before, Monday's on Sunday, as the CME's futures and the CFDs on them do.
+// China's futures, whose Monday opens on Friday's evening, are not among them.
+func (in Instrument) opensTheEveBefore() bool {
+	return in.Future && !IsCnFuture(in.ID) || in.Spot > 0 && in.Opens+in.Spot > 24*time.Hour
+}
+
 func dailySchedule(in Instrument, n int) Schedule {
 	if in.Loc == moscow {
 		// MOEX trades every day including weekends.
 		return Schedule{}
 	}
 	td := weekdaysMonFri
-	if IsTadawul(in.ID) || IsDSE(in.ID) {
+	// A bar is dated by its open: the CME's Monday opens on Sunday's evening.
+	if IsTadawul(in.ID) || IsDSE(in.ID) || in.opensTheEveBefore() {
 		td = weekdaysSunThu
 	}
 	return Schedule{
@@ -101,7 +109,7 @@ func intradaySchedule(in Instrument, interval string, iv Interval, eth, rth bool
 		assignCnFuture(&week, in, step)
 
 	case in.Spot > 0:
-		if in.Opens+in.Spot > 24*time.Hour {
+		if in.opensTheEveBefore() {
 			addOvernightSessions(&week, weekdaysSunThu, in.Opens, in.Spot, step)
 		} else {
 			assignSessions(&week, weekdaysMonFri, []session{{in.Opens, in.Opens + in.Spot}}, step)

@@ -167,6 +167,25 @@ func TestScheduleDailyAndMultiDay(t *testing.T) {
 		t.Fatalf("TADAWUL 1d Thu +1 = %s, want Sun", time.UnixMilli(got).In(ry).Format("2006-01-02 15:04"))
 	}
 
+	// The CME's days, and those of the CFDs on them, open the evening before:
+	// Friday's on Thursday, Monday's on Sunday.
+	ny := mustLoc(t, "America/New_York")
+	for _, sym := range []string{"CME:NQ", "OANDA:XAUUSD"} {
+		sc := ScheduleFor(sym, "1d", false, false)
+		fri, mon := ts(ny, "2006-01-02 15:04", "2026-12-17 18:00"), ts(ny, "2006-01-02 15:04", "2026-12-20 18:00")
+		if got := sc.Step(fri, 1, 86_400_000); got != mon {
+			t.Errorf("%s 1d Fri +1 = %s, want Sunday's evening", sym, time.UnixMilli(got).In(ny).Format("2006-01-02 15:04"))
+		}
+		if off := sc.Offset(fri, mon, 86_400_000); math.Abs(off-1) > 1e-9 {
+			t.Errorf("%s 1d Offset(Fri, Mon) = %v, want 1", sym, off)
+		}
+	}
+	// China's Monday opens on Friday's evening.
+	scAU := ScheduleFor("SHFE:au", "1d", false, false)
+	if got, want := scAU.Step(ts(sh, "2006-01-02 15:04", "2026-12-24 21:00"), 1, 86_400_000), ts(sh, "2006-01-02 15:04", "2026-12-25 21:00"); got != want {
+		t.Errorf("SHFE:au 1d Fri +1 = %s, want Friday's evening", time.UnixMilli(got).In(sh).Format("2006-01-02 15:04"))
+	}
+
 	// 2d skips weekends too.
 	sc2d := ScheduleFor("SSE:000001", "2d", false, false)
 	tue := ts(sh, "2006-01-02 15:04", "2026-12-29 09:30")
