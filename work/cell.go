@@ -147,12 +147,11 @@ func newCell(cs chartSettings, st style) *cell {
 			Hidden: sp.Hidden,
 		})
 	}
-	v := defaultView()
-	v.spacing = cmp.Or(cs.Spacing, v.spacing)
 	return &cell{
 		symbol: cs.Symbol, interval: cs.Interval, indicators: cs.Indicators, compares: compares,
 		indCollapsed: cs.IndCollapsed, compareAutoPct: cs.CompareAutoPct,
-		view: v, scaleMode: st.Scale, homeShown: float32(st.RightBars),
+		view:      view{spacing: cmp.Or(cs.Spacing, defaultView().spacing), offset: float32(st.RightBars)},
+		scaleMode: st.Scale, homeShown: float32(st.RightBars),
 		series: map[int64]*series{}, paneViews: map[int64]*paneView{}, textBox: map[int64]ui.Rect{},
 	}
 }

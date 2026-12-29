@@ -339,6 +339,17 @@ func TestRightMarginStaysForTheNextMarket(t *testing.T) {
 	}
 }
 
+// A blank tab opens its first market at the settings' margin.
+func TestBlankTabOpensAtTheMargin(t *testing.T) {
+	a := testApp()
+	a.set.Chart.RightBars = 20
+	a.tabAddBlank()
+	a.choose("ETHUSDT")
+	if a.symbol != "ETHUSDT" || a.view.offset != 20 {
+		t.Fatalf("on %s at %v, want 20", a.symbol, a.view.offset)
+	}
+}
+
 // growth is n daily bars rising a hundredfold, for the log scale's pictures.
 func growth(n int) []market.Bar {
 	bars := fakeBars(n, 86_400_000)
