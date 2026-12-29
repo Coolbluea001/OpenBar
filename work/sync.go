@@ -1185,13 +1185,16 @@ func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 		t := a.tabs[i]
 		shown := min(len(t.cells), layoutCells(t.Layout))
 		for j, cs := range ts.Charts {
+			if j < len(t.cells) {
+				cs.Spacing = t.cells[j].saved().Spacing
+				ts.Charts[j].Spacing = cs.Spacing
+			}
 			fresh := newCell(cloneChart(cs), a.set.Chart)
 			if j >= len(t.cells) {
 				t.cells = append(t.cells, fresh)
 				continue
 			}
 			c := t.cells[j]
-			fresh.view.spacing = c.view.spacing
 			moved := c.symbol != cs.Symbol || c.interval != cs.Interval
 			if !moved && sameJSON(c.saved(), fresh.saved()) {
 				continue
@@ -1219,9 +1222,6 @@ func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 				a.park()
 				a.bars = nil // loaded again when it shows
 			})
-		}
-		for j := range ts.Charts {
-			ts.Charts[j].Spacing = t.cells[j].saved().Spacing
 		}
 		ts.Active = min(t.Active, len(ts.Charts)-1)
 		t.tabSettings = ts

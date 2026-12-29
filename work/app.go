@@ -800,8 +800,8 @@ func (a *application) chartsBeforeEdit(charts []chartSettings, active int) []cha
 	return charts
 }
 
-// open shows sym in bars of iv, keeping the zoom; the bars come from the
-// feed another cell has for them, if one does.
+// open shows sym in bars of iv, keeping the chart's own zoom; the bars come
+// from the feed another cell has for them, if one does.
 func (a *application) open(sym, iv string) {
 	switch {
 	case a.hasBarsOf(sym, iv):
@@ -827,6 +827,8 @@ func (a *application) open(sym, iv string) {
 	if sym == a.symbol && iv != a.interval && a.replay.active && a.replay.lead == nil {
 		replay = a.carriedReplay(iv)
 	}
+	a.awayZoom = a.ownZoom()
+	a.view.spacing = a.awayZoom
 	a.symbol, a.interval = sym, iv
 	a.bars, a.loading, a.older, a.atStart, a.err, a.stream, a.drag = nil, true, false, false, "", connecting, dragNone
 	a.replay, a.ruler, a.glide = replay, ruler{}, glide{}

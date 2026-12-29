@@ -481,6 +481,38 @@ func TestSyncLeavesTheZoom(t *testing.T) {
 	}
 }
 
+// A chart on 分时 that another machine puts on other bars goes back to the zoom
+// it had here, on the tab shown and on one that is not.
+func TestSyncFromIntradayLeavesTheZoom(t *testing.T) {
+	noSyncDelay(t)
+	dir := t.TempDir()
+	a, b := syncMachine(t, dir), syncMachine(t, dir)
+	a.addTab(tabSettings{Charts: []chartSettings{{Symbol: "SOLUSDT", Interval: "1h"}}})
+	b.pullSync()
+	both := func(iv string) {
+		for i := range a.tabs {
+			a.showTab(i)
+			a.open(a.symbol, iv)
+		}
+		b.pullSync()
+	}
+	b.tabs[0].cells[0].view.spacing, b.tabs[1].cells[0].view.spacing = 20, 5
+	both(intradayKey)
+	for _, tab := range b.tabs { // as each fits its session
+		if tab.cells[0].interval != intradayKey {
+			t.Fatalf("on %s", tab.cells[0].interval)
+		}
+		tab.cells[0].view.spacing = 0.5
+	}
+	both("1h")
+	for i, want := range []float32{20, 5} {
+		c := b.tabs[i].cells[0]
+		if c.interval != "1h" || c.view.spacing != want || b.current().Tabs[i].Charts[0].Spacing != want {
+			t.Errorf("tab %d on %s at %v, kept as %v, want %v", i, c.interval, c.view.spacing, b.current().Tabs[i].Charts[0].Spacing, want)
+		}
+	}
+}
+
 // A market changed on another machine keeps the room right of the newest bar
 // as one changed here does; a view of the past goes to the newest bar.
 func TestSyncKeepsTheRightMargin(t *testing.T) {

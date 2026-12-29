@@ -952,7 +952,7 @@ func TestSettingsRowsFit(t *testing.T) {
 }
 
 // A chart's zoom is in the settings file once the app closes, and is there
-// again when it opens; 分时 fits its session instead.
+// again when it opens.
 func TestZoomIsKeptForTheNextStart(t *testing.T) {
 	a := testApp()
 	a.file = filepath.Join(t.TempDir(), "settings.json")
@@ -971,10 +971,5 @@ func TestZoomIsKeptForTheNextStart(t *testing.T) {
 	next := testAppFrom(loadSettings(a.file))
 	if got := next.view; got.spacing != zoomed || got.offset != next.home() {
 		t.Fatalf("opened at %+v, want the zoom %v at the newest bar", got, zoomed)
-	}
-
-	next.interval = intradayKey
-	if got := next.cell.saved().Spacing; got != 0 {
-		t.Fatalf("分时's fit %v was saved", got)
 	}
 }
