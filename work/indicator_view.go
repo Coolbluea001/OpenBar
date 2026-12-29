@@ -347,7 +347,21 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			if short := shorten(param, legendInputs); showInputs && short != "" {
 				title = append(title, span(" "+short, 12, t.TextMuted, 0))
 			}
-			fixedText(title...).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical())).IgnoreInput(drag)
+			name := fixedText(title...).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical())).IgnoreInput(drag)
+			if a.mobile { // a finger's buttons take most of a phone: a long name is cut while they are out
+				buttons := float32(3)
+				for _, more := range []bool{kind.custom != "" && kind.broken == "", len(kind.switches()) > 0, a.canAlertIndicator(kind)} {
+					if more {
+						buttons++
+					}
+				}
+				name.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+					if !hovered.Get() {
+						return mygostyle.Attr{}
+					}
+					return mygostyle.MaxWidth(max(owner.chartEl.Size().Get().Width-26-38*buttons, 60))
+				}))
+			}
 		}
 		var s *series
 		if !ind.Hidden && kind.broken == "" && kind.key != "vpvr" {
@@ -394,13 +408,12 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			})
 		})
 		ui.Show(hovered, func() {
-			button(fmt.Sprintf("ind-gear-%d", id), "指标设置", gearIcon).OnClick(func() {
-				if kind.broken != "" {
-					a.openEditor(kind.key, "")
-				} else {
-					a.openIndicator(id)
-				}
-			})
+			if kind.broken == "" {
+				button(fmt.Sprintf("ind-gear-%d", id), "指标设置", gearIcon).OnClick(func() { a.openIndicator(id) })
+			}
+			if kind.custom != "" {
+				button(fmt.Sprintf("ind-edit-%d", id), "编辑代码", editIcon).OnClick(func() { a.openEditor(kind.key, "") })
+			}
 			if len(kind.switches()) > 0 {
 				label := "开关：在图例下展开"
 				if ind.Toggles {
