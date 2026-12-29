@@ -325,9 +325,9 @@ func IsUSStock(id string) bool { return strings.HasPrefix(id, "US:") }
 // grouping is how in's bars of interval are made of its days, weeks or
 // months, false for those Yahoo has or plan makes. Europe's weeks and months
 // are made of its days, as Yahoo's own hold the stray ones withoutStrays
-// leaves out.
+// leaves out; Taiwan's, for today's volume and the days Yahoo lacks.
 func (in Instrument) grouping(interval string) (grouping, bool) {
-	if days := map[string]int{"1w": 5, "1M": 23}[interval]; (in.HoursOnly || IsEurope(in.ID)) && days > 0 {
+	if days := map[string]int{"1w": 5, "1M": 23}[interval]; (in.HoursOnly || IsEurope(in.ID) || IsTaiwan(in.ID)) && days > 0 {
 		iv, _ := ParseInterval(interval)
 		return grouping{iv: iv, base: "1d", n: days, loc: in.clock(), shift: 12 * 3_600_000}, true
 	}

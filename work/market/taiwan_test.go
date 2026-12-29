@@ -161,6 +161,60 @@ func TestTaiwanStream(t *testing.T) {
 	}
 }
 
+// The week so far is its days', today's volume in it.
+func TestTaiwanWeek(t *testing.T) {
+	mis, _ := misServer(t, `{"ex":"tse","ch":"2330.tw","d":"20261229","t":"11:00:00","z":"2125","y":"2110","o":"2100","h":"2130","l":"2095","v":"100"}`)
+	monday := time.Date(2026, 12, 28, 9, 0, 0, 0, taipei)
+	yahoo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gran := r.URL.Query().Get("interval")
+		ts := []int64{monday.AddDate(0, 0, -4).Unix(), monday.Unix(), monday.AddDate(0, 0, 1).Unix()}
+		w.Write(chartBody(gran, ts, []float64{2150, 2110, 2105}, []float64{900, 7000, 50}, `,"exchangeTimezoneName":"Asia/Taipei"`))
+	}))
+	defer yahoo.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	tw := Taiwan{Yahoo: Yahoo{HTTP: mis.Client(), Base: yahoo.URL}, MIS: mis.URL, Every: time.Millisecond}
+	want := Bar{T: monday.UnixMilli(), O: 2110, H: 2130, L: 2095, C: 2125, V: 107_000}
+	var last Bar
+	tw.Stream(ctx, "TWSE:2330", "1w", func(b Bar, _ bool, _ int64) {
+		if last = b; b == want {
+			cancel()
+		}
+	})
+	if last != want {
+		t.Errorf("the week is %+v, want %+v", last, want)
+	}
+}
+
+// A day Yahoo has no prices for is the exchange's, in the TAIEX's days and
+// weeks; a holiday stays out, and the month is asked for once.
+func TestTaiwanIndexDayYahooLacks(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 9, 0, 0, 0, taipei) }
+	yahoo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(chartBody("1d", []int64{day(23).Unix(), day(24).Unix(), day(29).Unix()}, []float64{37271, 38040, 38528}, []float64{4, 3, 0}, `,"exchangeTimezoneName":"Asia/Taipei"`))
+	}))
+	defer yahoo.Close()
+	var asked []string
+	twse := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Query().Get("date"))
+		fmt.Fprint(w, `{"stat":"OK","data":[["115/12/24","37,460.48","38,215.63","37,460.48","38,040.02"],["115/12/28","37,965.71","38,220.84","37,208.29","37,870.34"]]}`)
+	}))
+	defer twse.Close()
+	tw := Taiwan{Yahoo: Yahoo{HTTP: twse.Client(), Base: yahoo.URL}, Days: twse.URL}
+	monday := Bar{T: day(28).UnixMilli(), O: 37965.71, H: 38220.84, L: 37208.29, C: 37870.34}
+	bars, err := tw.Klines(context.Background(), "TWSE:TAIEX", "1d", day(29).UnixMilli(), 100)
+	if err != nil || len(bars) != 4 || bars[2] != monday || bars[3].T != day(29).UnixMilli() {
+		t.Errorf("days %+v, %v", bars, err)
+	}
+	weeks, err := tw.Klines(context.Background(), "TWSE:TAIEX", "1w", day(29).UnixMilli(), 100)
+	if want := (Bar{T: monday.T, O: monday.O, H: 38528, L: monday.L, C: 38528}); err != nil || len(weeks) != 2 || weeks[1] != want {
+		t.Errorf("weeks %+v, %v, want the last %+v", weeks, err, want)
+	}
+	if !slices.Equal(asked, []string{"20261201"}) {
+		t.Errorf("asked the exchange for %v", asked)
+	}
+}
+
 // Taiwan's exchanges and Yahoo, asked: CANDLE_LIVE=1.
 func TestTaiwanLive(t *testing.T) {
 	if os.Getenv("CANDLE_LIVE") == "" {

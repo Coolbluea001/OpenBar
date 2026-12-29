@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,6 +31,7 @@ import (
 type Taiwan struct {
 	Yahoo
 	MIS   string        // the exchanges' quotes, "" for theirs; for the tests
+	Days  string        // the TAIEX's days by month, "" for the exchange's; for the tests
 	Every time.Duration // how often Stream and Watch ask while Taiwan trades; 0, 5 seconds
 }
 
@@ -44,7 +46,13 @@ const (
 	twHistory = 6
 	// twPage is how many of Yahoo's newest bars that brings: its delay's
 	// minutes, and some more.
-	twPage = 60
+	twPage   = 60
+	twMonths = "https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST"
+	// twTail is how many of the TAIEX's newest days are looked over for ones
+	// Yahoo lacks.
+	twTail = 10
+	// twAgain is when a month that may have changed is asked for again.
+	twAgain = 10 * time.Minute
 )
 
 var taipei = zone("Asia/Taipei", 8)
@@ -225,6 +233,100 @@ func (t Taiwan) Symbols(_ context.Context, names ...string) ([]Symbol, error) {
 	return out, nil
 }
 
+// Klines are Yahoo's, with the TAIEX's days it lacks. Weeks and months are
+// made of days, as Stream makes them.
+func (t Taiwan) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
+	in, ok := InstrumentOf(symbol)
+	if g, cal := in.grouping(interval); ok && cal {
+		return g.klines(ctx, t, symbol, end, limit, 5000)
+	}
+	bars, err := t.Yahoo.Klines(ctx, symbol, interval, end, limit)
+	if err != nil || !in.Index || interval != "1d" || len(bars) == 0 {
+		return bars, err
+	}
+	to := time.Now()
+	if end > 0 {
+		to = time.UnixMilli(end)
+	}
+	bars = t.withLacking(ctx, bars, to)
+	return bars[max(len(bars)-limit, 0):], nil
+}
+
+// withLacking adds the TAIEX's days before to's that Yahoo has no prices for,
+// as it had none for 2026-12-28 the day after, to its newest bars. They are
+// the exchange's own, without a volume; where it does not answer they stay
+// missing.
+func (t Taiwan) withLacking(ctx context.Context, bars []Bar, to time.Time) []Bar {
+	date := func(ms int64) string { return time.UnixMilli(ms).In(taipei).Format(time.DateOnly) }
+	tail := bars[max(len(bars)-twTail, 0):]
+	have := map[string]bool{}
+	for _, b := range tail {
+		have[date(b.T)] = true
+	}
+	today := date(to.UnixMilli())
+	for d := time.UnixMilli(tail[0].T).In(taipei); date(d.UnixMilli()) < today; d = d.AddDate(0, 0, 1) {
+		key := date(d.UnixMilli())
+		if have[key] || d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+			continue
+		}
+		for _, b := range t.month(ctx, d) {
+			if date(b.T) == key {
+				bars = append(bars, b)
+			}
+		}
+	}
+	slices.SortFunc(bars, func(a, b Bar) int { return cmp.Compare(a.T, b.T) })
+	return bars
+}
+
+// twMonth is a month of the TAIEX's days as the exchange had them at at.
+type twMonth struct {
+	at   time.Time
+	bars []Bar
+}
+
+var twMonthsKept sync.Map // twMonth by address: every chart asks for the same few
+
+// month is the TAIEX's days in d's month, nil when the exchange does not say.
+func (t Taiwan) month(ctx context.Context, d time.Time) []Bar {
+	first := time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, taipei)
+	u := cmp.Or(t.Days, twMonths) + "?response=json&date=" + first.Format("20060102")
+	if v, ok := twMonthsKept.Load(u); ok {
+		m := v.(twMonth)
+		if time.Since(m.at) < twAgain || len(m.bars) > 0 && m.at.After(first.AddDate(0, 1, 0)) {
+			return m.bars
+		}
+	}
+	// The chart waits for this: not for long.
+	asking, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	body, err := get(asking, t.HTTP, u)
+	if ctx.Err() != nil {
+		return nil
+	}
+	var r struct{ Data [][]string }
+	if err == nil {
+		json.Unmarshal(body, &r) // anything else has no days
+	}
+	m := twMonth{at: time.Now()}
+	for _, row := range r.Data {
+		if len(row) < 5 {
+			continue
+		}
+		var y, mon, day int // the years count from 1911: 115/12/28
+		if n, _ := fmt.Sscanf(row[0], "%d/%d/%d", &y, &mon, &day); n != 3 {
+			continue
+		}
+		num := func(i int) float64 { return twNum(strings.ReplaceAll(row[i], ",", "")) }
+		b := Bar{T: time.Date(y+1911, time.Month(mon), day, 9, 0, 0, 0, taipei).UnixMilli(), O: num(1), H: num(2), L: num(3), C: num(4)}
+		if b.O > 0 && b.H > 0 && b.L > 0 && b.C > 0 {
+			m.bars = append(m.bars, b)
+		}
+	}
+	twMonthsKept.Store(u, m)
+	return m.bars
+}
+
 // Stream follows a market's bars: Yahoo's as it has them, and since its last,
 // ones made of the exchange's prices as they are seen here.
 func (t Taiwan) Stream(ctx context.Context, symbol, interval string, fn func(bar Bar, closed bool, at int64)) error {
@@ -247,7 +349,7 @@ func (t Taiwan) Stream(ctx context.Context, symbol, interval string, fn func(bar
 		var failed error
 		if n%twHistory == 0 {
 			var past []Bar
-			if past, failed = t.Yahoo.Klines(ctx, symbol, interval, now.Add(time.Minute).UnixMilli(), twPage); failed == nil {
+			if past, failed = t.Klines(ctx, symbol, interval, now.Add(time.Minute).UnixMilli(), twPage); failed == nil {
 				live.trust(past)
 				if sent == 0 && len(past) > 2 {
 					past = past[len(past)-2:] // the chart has those before
@@ -341,18 +443,9 @@ func (l *twBars) take(q twQuote) []Bar {
 	return []Bar{*b}
 }
 
-// takeDay is the day's bar as the exchange has it, or the week's or month's
-// with the day in it.
+// takeDay is the day's bar as the exchange has it.
 func (l *twBars) takeDay(q twQuote) []Bar {
 	open := l.in.SessionStart(q.at.UnixMilli())
-	if l.size > 86_400_000 {
-		if l.last.T == 0 || open < l.last.T || open >= l.last.T+31*86_400_000 {
-			return nil
-		}
-		b := l.last
-		b.H, b.L, b.C = max(b.H, q.high), min(b.L, cmp.Or(q.low, b.L)), q.last
-		return []Bar{b}
-	}
 	b := Bar{T: open, O: q.open, H: max(q.high, q.last), L: min(cmp.Or(q.low, q.last), q.last), C: q.last, V: q.total}
 	if b.V == 0 && l.last.T == open {
 		b.V = l.last.V
