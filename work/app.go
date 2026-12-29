@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -56,6 +55,7 @@ type application struct {
 	twelve    market.TwelveData // the pairs and the late markets, with the user's key in use
 	dps       market.PSX        // Pakistan's shares and indices, from the PSX's Data Portal
 	iss       market.MOEX       // Russia's shares and indices, from the Moscow Exchange's ISS
+	tw        market.Taiwan     // Taiwan's two exchanges' shares and the TAIEX, from them and Yahoo
 	tdw       market.Tadawul    // the Saudi Exchange's shares and TASI, from CNBC
 	caps      market.CryptoCap  // the coins' market caps, from CoinMarketCap
 	dse       market.DSE        // Dhaka's shares and indices, from DSE Intelligence
@@ -138,6 +138,7 @@ type application struct {
 	nse            stockDir                       // India's NSE shares, from the NSE's list
 	psx            stockDir                       // Pakistan's shares and funds, from the PSX's list
 	moex           stockDir                       // the Moscow Exchange's TQBR shares, from ISS's list
+	taiwan         stockDir                       // Taiwan's shares and funds, from its two exchanges' lists
 	saudi          stockDir                       // the Saudi Exchange's stocks, from stockanalysis.com's list
 	// oandaList are the markets the OANDA account has, read with its token;
 	// oandaKinds is the section of the search each is filed under.
@@ -219,6 +220,7 @@ type application struct {
 	lineMenu, projMenu            bool
 	brushMenu, fibMenu, shapeMenu bool // and those under 画笔, 斐波那契回撤 and 矩形
 	magnetMenu                    bool // the magnet's: weak, strong, to indicators
+	accountMenu                   bool // the Google account's panel
 	// The object tree: open.
 	treeOpen bool
 
@@ -295,6 +297,8 @@ type application struct {
 	signalWebhookBefore, signalMessageBefore                                      string
 	proxyBefore                                                                   proxySettings
 	proxyTest                                                                     proxyTest
+	mailBefore                                                                    mailSettings
+	mailTest                                                                      mailTest
 	langBefore                                                                    string
 	lang                                                                          language
 	page                                                                          int
@@ -337,6 +341,8 @@ type application struct {
 	listAlerts      map[int64]*listAlert
 	alertID         int64
 	webhookHTTP     *http.Client // posts the alerts' webhooks
+	openBrowser     func(url string) error
+	toFront         func() // brings the main window back over the browser
 
 	// Per-symbol chart notes / trade journal: see notes.go.
 	notesOpen  bool
@@ -386,6 +392,7 @@ type application struct {
 	// suggested ("" when canceled). The tests keep them in.
 	notifyDesktop func(title, body string)
 	alertSound    func()
+	sendMail      func(m mailSettings, subject, body string) error
 	haptic        func() // the tick of a finger held
 	penInk        bool   // the pen drew with the tool in hand: fingers only pan
 	copyText      func(text string)
@@ -412,6 +419,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		dse:    market.DSE{HTTP: bin.HTTP},
 		caps:   market.CryptoCap{HTTP: bin.HTTP},
 		iss:    market.MOEX{HTTP: bin.HTTP},
+		tw:     market.Taiwan{},
 		tdw:    market.Tadawul{HTTP: bin.HTTP},
 		tq:     tq, post: post, file: file, set: set,
 		usFound: map[string][]market.Instrument{}, usNames: map[string]string{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{},
@@ -424,6 +432,8 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 			fetch: func(ctx context.Context) ([]byte, error) { return market.PSXList(ctx, bin.HTTP) }},
 		moex: stockDir{file: "moex-symbols.json", parse: market.ParseMOEXList,
 			fetch: func(ctx context.Context) ([]byte, error) { return market.MOEXList(ctx, bin.HTTP) }},
+		taiwan: stockDir{file: "taiwan-symbols.json", parse: market.ParseTaiwanList,
+			fetch: func(ctx context.Context) ([]byte, error) { return market.TaiwanList(ctx, bin.HTTP) }, known: market.TaiwanKnown},
 		saudi: stockDir{file: "tadawul-symbols.json", parse: market.ParseTadawulList,
 			fetch: func(ctx context.Context) ([]byte, error) { return market.TadawulList(ctx, bin.HTTP) }},
 		bqFetch:        func(ctx context.Context) ([]byte, error) { return market.BiquoteList(ctx, bin.HTTP) },
@@ -442,11 +452,13 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		alertBars:      map[int64]alertBar{},
 		indAlertSeries: map[int64][]*series{},
 		webhookHTTP:    &http.Client{Timeout: 15 * time.Second},
+		openBrowser:    func(string) error { return errors.New("no browser") },
 		scripts:        newScriptFetcher(),
 		news:           newsState{HTTP: bin.HTTP, URL: yahooNewsURL},
 		cal:            calendarState{HTTP: bin.HTTP, URL: calendarURL},
 		notifyDesktop:  func(string, string) {},
 		alertSound:     func() {},
+		sendMail:       func(mailSettings, string, string) error { return nil },
 		copyText:       func(string) {},
 		copyImage:      func([]byte) error { return errors.New("no clipboard") },
 		saveImage:      func(string, []byte) (string, error) { return "", nil },
@@ -457,7 +469,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 			return market.CoinIcons(ctx, bin.HTTP, kept)
 		}, bin.Icon),
 		lang:   ownLanguage(),
-		mobile: runtime.GOOS == "ios" || runtime.GOOS == "android",
+		mobile: onDevice,
 		haptic: func() {},
 	}
 	// Read the clients at call time: tests and proxies can replace them after
@@ -514,6 +526,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	}
 	a.symTab = -1
 	a.cell = a.activeCell()
+	a.syncer.http, a.syncer.google = &http.Client{Timeout: time.Minute}, googleLive
 	a.restoreAutoRuns()
 	a.post = func(fn func()) { post(func() { a.in(a.mainWindow(), fn); a.publishUI() }) }
 	return a
@@ -754,7 +767,7 @@ func (a *application) current() (s settings) {
 		s.Chart = a.before
 		s.AShareSource = a.ashareBefore
 		s.AIScripts = a.aiScriptsBefore
-		s.Proxy = a.proxyBefore
+		s.Proxy, s.Mail = a.proxyBefore, a.mailBefore
 	}
 	if i := slices.Index(a.windows, a.front) - 1; a.indEditing && i >= 0 {
 		s.Windows = slices.Clone(s.Windows)
@@ -1407,16 +1420,25 @@ func (a *application) findings(query string, limit int) []market.Ticker {
 	return hits[:min(len(hits), limit)]
 }
 
+// taiwanNamed is 1 for a Taiwan share by the name name, else 0.
+func (a *application) taiwanNamed(sym, name string) int {
+	if i, ok := a.taiwan.byID[sym]; ok && a.taiwan.list[i].Name == name {
+		return 1
+	}
+	return 0
+}
+
 // foundFor is what the search finds for query, all of it best first and by
 // section, searched once a query.
 func (a *application) foundFor(query string) *foundCache {
-	q := strings.TrimSpace(query)
+	typed := strings.TrimSpace(query)
+	q := market.Simplified(typed) // as the names are looked through
 	f := &a.found
 	var watch []string
 	if q == "" {
 		watch = a.watchedSymbols()
 	}
-	if !f.done || f.q != q || f.gen != a.searchGen || !slices.Equal(f.watch, watch) {
+	if !f.done || f.q != typed || f.gen != a.searchGen || !slices.Equal(f.watch, watch) {
 		pairs := slices.Concat(a.all, a.perps, a.others)
 		if q == "" {
 			hits := browseHits(pairs, watch, a.oandaList, a.bqList, a.exnessList, a.mt5List)
@@ -1434,8 +1456,11 @@ func (a *application) foundFor(query string) *foundCache {
 			in.Alias = q // found by the ticker as it was written
 			local = slices.Concat(local, []market.Instrument{in})
 		}
-		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.nse.list, a.psx.list, a.moex.list, a.saudi.list, market.Dhaka), a.stocksFor(q), a.zhFound[q], math.MaxInt)
-		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
+		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.taiwan.list, a.nse.list, a.psx.list, a.moex.list, a.saudi.list, market.Dhaka), a.stocksFor(q), a.zhFound[q], math.MaxInt)
+		if typed != q { // 台積電, as Taipei lists it, before New York's
+			slices.SortStableFunc(hits, func(x, y market.Ticker) int { return a.taiwanNamed(y.Symbol, typed) - a.taiwanNamed(x.Symbol, typed) })
+		}
+		*f = foundCache{done: true, q: typed, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 	}
 	return f
 }
@@ -1480,6 +1505,7 @@ type stockDir struct {
 	file    string // its copy's name in the cache folder
 	fetch   func(context.Context) ([]byte, error)
 	parse   func([]byte) ([]market.Instrument, error)
+	known   func() []market.Instrument // what is shown until it comes, nil for nothing
 	list    []market.Instrument
 	byID    map[string]int // where in list each ID is
 	loading bool
@@ -1495,17 +1521,17 @@ func (a *application) loadStocks() {
 }
 
 func (a *application) stockDirs() []*stockDir {
-	return []*stockDir{&a.us, &a.nse, &a.psx, &a.moex, &a.saudi}
+	return []*stockDir{&a.us, &a.nse, &a.psx, &a.moex, &a.saudi, &a.taiwan}
 }
 
 // loadDir reads d's list from the cache folder or, a week old or missing,
 // from the exchange, keeping the old one if the exchange does not answer.
 func (a *application) loadDir(d *stockDir) {
-	if d.list != nil || d.loading || time.Since(d.failed) < iconRetry {
+	if d.list != nil && d.failed.IsZero() || d.loading || time.Since(d.failed) < iconRetry {
 		return
 	}
 	d.loading = true
-	file, fetch, parse := "", d.fetch, d.parse
+	file, fetch, parse, known := "", d.fetch, d.parse, d.known
 	if a.icons.dir != "" {
 		file = filepath.Join(a.icons.dir, d.file)
 	}
@@ -1531,6 +1557,10 @@ func (a *application) loadDir(d *stockDir) {
 				}
 			}
 		}
+		missed := list == nil && known != nil
+		if missed {
+			list = known()
+		}
 		byID := make(map[string]int, len(list))
 		for i, in := range list {
 			byID[in.ID] = i
@@ -1538,9 +1568,13 @@ func (a *application) loadDir(d *stockDir) {
 		a.post(func() {
 			defer a.publishUI()
 			d.loading = false
+			d.failed = time.Time{}
 			if list == nil {
 				d.failed = time.Now()
 				return
+			}
+			if missed {
+				d.failed = time.Now()
 			}
 			d.list, d.byID = list, byID
 			a.searchGen++
@@ -1703,7 +1737,7 @@ func (a *application) searchUS(query string) {
 		time.Sleep(searchUSDelay)
 		a.post(func() {
 			defer a.publishUI()
-			if a.searchQuery() != q { // typed on: that query asks
+			if market.Simplified(strings.TrimSpace(a.searchQuery())) != q { // typed on: that query asks
 				if a.usAsking == q {
 					a.usAsking = ""
 				}
@@ -1762,7 +1796,7 @@ func (a *application) wholeCode(q string) bool {
 // are kept by query; one that did not come is asked again when the query
 // comes back.
 func (a *application) searchZh(query string) {
-	q := strings.TrimSpace(query)
+	q := market.Simplified(strings.TrimSpace(query))
 	if !market.HasHan(q) && !codeQuery(q) || a.zhFound[q] != nil || a.zhAsking == q {
 		return
 	}
@@ -1771,7 +1805,7 @@ func (a *application) searchZh(query string) {
 		time.Sleep(searchZhDelay)
 		a.post(func() {
 			defer a.publishUI()
-			if a.searchQuery() != q { // typed on: that query asks
+			if market.Simplified(strings.TrimSpace(a.searchQuery())) != q { // typed on: that query asks
 				if a.zhAsking == q {
 					a.zhAsking = ""
 				}
@@ -1883,6 +1917,8 @@ func (a *application) feedOf(sym string) market.Feed {
 	switch {
 	case a.twelveServes(sym):
 		return a.twelve
+	case market.IsTaiwan(sym):
+		return a.taiwanFeed()
 	case market.IsYahoo(sym):
 		return a.yahoo
 	case market.IsEastmoney(sym):
@@ -1910,6 +1946,13 @@ func (a *application) feedOf(sym string) market.Feed {
 	}
 	ex, _ := market.ExchangeOf(sym)
 	return ex.Feed(a.bin.HTTP, sym)
+}
+
+// taiwanFeed is Taiwan's markets', with Yahoo as the rest of the app asks it.
+func (a *application) taiwanFeed() market.Taiwan {
+	t := a.tw
+	t.Yahoo = a.yahoo
+	return t
 }
 
 // hasSeconds is whether sym's feed has bars of seconds: Binance's spot
@@ -1972,7 +2015,7 @@ func (a *application) barFeedFor(sym, iv string) market.Feed {
 // future's in the regular trading hours only when the settings say. It reads
 // the settings, so it is called on the main thread and the feed handed on.
 func (a *application) barFeedOf(sym string) market.Feed {
-	if market.IsYahoo(sym) && !a.twelveServes(sym) {
+	if market.IsYahoo(sym) && !market.IsTaiwan(sym) && !a.twelveServes(sym) {
 		y := a.yahoo
 		y.RTH, y.ETH = a.set.FuturesRTH, a.set.StocksETH
 		return y
@@ -1996,6 +2039,8 @@ func (a *application) rth() bool {
 func byFeed(names []string) (groups [][]string) {
 	source := func(n string) string {
 		switch {
+		case market.IsTaiwan(n):
+			return "taiwan"
 		case market.IsYahoo(n):
 			return "yahoo"
 		case market.IsEastmoney(n):
@@ -2035,7 +2080,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul", "dse", "cryptocap") {
+	for _, s := range append(order, "yahoo", "taiwan", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul", "dse", "cryptocap") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}
@@ -2425,11 +2470,14 @@ func (a *application) after(sym string) string {
 			in = d.list[i]
 		}
 	}
+	if market.IsTaiwan(sym) && lang.Traditional() && in.Name != "" { // its own: 台積電
+		return " " + lang.T(in.Name)
+	}
 	if zh, _, _ := strings.Cut(in.Alias, " "); zh != "" && lang.Chinese() { // 英伟达, as the futures read in Chinese
-		return " " + zh
+		return " " + lang.T(zh)
 	}
 	if zh := a.zhNames[sym]; zh != "" && lang.Chinese() { // 闪迪, as Eastmoney calls it
-		return " " + zh
+		return " " + lang.T(zh)
 	}
 	if s, ok := a.infos[sym]; ok && s.Desc != "" {
 		return " " + lang.T(s.Desc)

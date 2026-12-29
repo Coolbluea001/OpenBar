@@ -161,7 +161,9 @@ type settings struct {
 	// syncs, through which this machine shares its setup with others;
 	// SyncAt the stamp of the bundle there it last wrote or took: see
 	// bundle.go.
+	// SyncTo is googleTarget to sync through Google Drive in its place.
 	SyncDir string    `json:",omitempty"`
+	SyncTo  string    `json:",omitempty"`
 	SyncAt  time.Time `json:",omitzero"`
 	// Paper is the live paper trading's: see paper_live.go.
 	Paper paperSettings
@@ -192,6 +194,9 @@ type settings struct {
 	// TradeNotify sends a desktop notification and an optional webhook for
 	// every live order's result. See strategy_live.go.
 	TradeNotify notifySettings `json:",omitempty"`
+
+	// Mail is the account alerts are mailed through: see mail.go.
+	Mail mailSettings `json:",omitzero"`
 
 	// OrderConfirm holds the per-action switches for live trade review
 	// dialogs. They are stored as "skip" flags so a settings file written by
@@ -288,6 +293,10 @@ type chartSettings struct {
 // one the toolbar acts on, what they sync and the splits as dragged. It is
 // the settings' own fields, one tab's worth: see tabs.go.
 type tabSettings struct {
+	// ID tells the tab whose indicators are its on the user's other machines.
+	// Those from before it are numbered from 1, so that the first tab of each
+	// machine is one tab; a new one is this machine's alone.
+	ID     int64  `json:",omitzero"`
 	Layout string `json:",omitempty"`
 	Charts []chartSettings
 	Active int
@@ -378,6 +387,7 @@ func (s *settings) vaulted() []vaultedSecret {
 		{"proxy-pass", &s.Proxy.Pass, &s.Proxy.PassIn},
 		{"oanda-token", &s.Oanda.Token, &s.Oanda.TokenIn},
 		{"twelve-key", &s.TwelveData.Key, &s.TwelveData.KeyIn},
+		{"mail-pass", &s.Mail.Pass, &s.Mail.PassIn},
 	}
 }
 
