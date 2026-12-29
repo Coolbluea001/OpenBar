@@ -1983,26 +1983,32 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 			})
 		})
 		type values struct {
-			price, move, pct, vol string
-			ink                   mygostyle.Color
+			price, move, pct string
+			ink              mygostyle.Color
 		}
 		day := modelValue(a, func() dayOpen { return a.dayOpens[sym] })
 		quote := ui.NewMemo(func() values {
 			day.Get()
 			a.watchRevision.Get()
 			q, hasQ := a.quotes[sym]
-			price, move, pct, vol, col := "—", "", "", "", t.TextMuted
-			if hasQ && q.QuoteVolume > 0 {
-				vol = formatVolume(q.QuoteVolume)
-			}
+			price, move, pct, col := "—", "", "", t.TextMuted
 			if hasQ {
 				price = a.commaPrice(sym, q.Last)
 				if chg, ok := a.change(sym, q); ok { // from when the day began
 					move, pct, col = a.signedPrice(sym, q.Last-q.Last/(1+chg)), lang.Signed(fmt.Sprintf("%+.2f%%", chg*100)), k.move(chg)
 				}
 			}
-			return values{price, move, pct, vol, col}
+			return values{price, move, pct, col}
 		})
+		size := func(of func(string) (float64, bool)) func() string {
+			return ui.NewMemo(func() string {
+				a.watchRevision.Get()
+				if v, ok := of(sym); ok {
+					return formatVolume(v)
+				}
+				return "—"
+			}).Get
+		}
 		for _, n := range nums {
 			cell := func(s func() string, size float32, ink func() mygostyle.Color) ui.Element {
 				return ui.Text(s).Style(mygostyle.FontSize(size), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(ink), mygostyle.Width(n.w), mygostyle.NoShrink(true), mygostyle.TextAlign(mygostyle.End), mygostyle.SingleLine(true))
@@ -2015,7 +2021,9 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 			case "pct":
 				cell(func() string { return quote.Get().pct }, 13, func() mygostyle.Color { return quote.Get().ink }).Style(mygostyle.FontWeight(500))
 			case "vol":
-				cell(func() string { return quote.Get().vol }, 13, func() mygostyle.Color { return t.TextMuted })
+				cell(size(a.turnover), 13, func() mygostyle.Color { return t.TextMuted })
+			case "cap":
+				cell(size(a.marketCap), 13, func() mygostyle.Color { return t.TextMuted })
 			case "ext":
 				a.extCell(t, k, sym, n.w)
 			}
@@ -2135,7 +2143,7 @@ func commas(s string) string {
 }
 
 // sortBy is how the watchlist's sections are sorted: by col ("sym", "last",
-// "chg", "pct", "ext", "vol"), high to low when desc; "" as dragged.
+// "chg", "pct", "ext", "vol", "cap"), high to low when desc; "" as dragged.
 type sortBy struct {
 	Col  string `json:",omitempty"`
 	Desc bool   `json:",omitempty"`

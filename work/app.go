@@ -180,6 +180,7 @@ type application struct {
 	found                            foundCache
 	dayOpens                         map[string]dayOpen  // Binance's markets' prices as the day began, by symbol
 	ext                              map[string]extState // US stocks' pre-market and after-hours prices, by symbol
+	sizes                            watchSizes          // the watchlist's turnovers and market caps
 	paper                            paperForm           // the live paper trading bar's order being made
 	trading                          tradingState
 	realTrade                        realTradingState
@@ -684,6 +685,7 @@ func (a *application) refreshQuoteContext() {
 	maps.DeleteFunc(a.dayOpens, func(_ string, o dayOpen) bool { return o.day != day })
 	a.askDayOpens(syms)
 	a.askExtended()
+	a.askSizes()
 	const extLimit = 128
 	if len(a.ext) > extLimit {
 		keep := make(map[string]bool, len(syms))

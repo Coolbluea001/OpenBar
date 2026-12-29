@@ -299,9 +299,14 @@ func (a *application) sortWatch(syms []string) {
 		return
 	}
 	value := func(sym string) (float64, bool) {
-		if s.Col == "ext" {
+		switch s.Col {
+		case "ext":
 			q, ok := a.extQuote(sym)
 			return q.Change(), ok
+		case "vol":
+			return a.turnover(sym)
+		case "cap":
+			return a.marketCap(sym)
 		}
 		q, ok := a.quotes[sym]
 		if !ok {
@@ -313,8 +318,6 @@ func (a *application) sortWatch(syms []string) {
 			return q.Last, true
 		case "chg":
 			return q.Last - q.Last/(1+chg), moved
-		case "vol":
-			return q.QuoteVolume, q.QuoteVolume > 0
 		}
 		return chg, moved
 	}

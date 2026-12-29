@@ -331,6 +331,7 @@ var es = map[string]string{
 	"刚刚":     "hace un momento",
 	"%d 分钟前": "hace %d min",
 	"%d 小时前": "hace %d h",
+	"折算成美元":  "En dólares estadounidenses",
 	"市值":     "Capitalización",
 	"市盈率":    "PER",
 

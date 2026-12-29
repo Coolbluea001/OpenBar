@@ -2718,6 +2718,7 @@ var en = map[string]string{
 	"%s：%s":         "%s: %s",
 	"板块":            "Sector",
 	"其他":            "Other",
+	"折算成美元":         "In US dollars",
 	"市值":            "Market cap",
 	"市盈率":           "P/E",
 	"市净率":           "P/B",

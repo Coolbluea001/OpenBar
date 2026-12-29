@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -111,5 +112,33 @@ func TestTVScanExtended(t *testing.T) {
 	requests = 0
 	if got, err := s.Extended(context.Background(), []string{"BTCUSDT"}, now); got != nil || err != nil || requests != 0 {
 		t.Errorf("no US stock: %v %v, %d requests", got, err, requests)
+	}
+}
+
+// The stocks' sizes come in one request under the names TradingView has them,
+// a US one's exchange tried for, its over-the-counter namesake left out.
+func TestTVScanSizes(t *testing.T) {
+	var asked struct {
+		Symbols    struct{ Tickers []string }
+		Conversion struct {
+			To string `json:"to_currency"`
+		} `json:"price_conversion"`
+	}
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		json.NewDecoder(r.Body).Decode(&asked)
+		fmt.Fprint(w, `{"data":[{"s":"NYSE:BRK.B","d":[1.25e12,1.9e9]},{"s":"OTC:BRK.B","d":[1,1]},{"s":"HKEX:700","d":[4.1e11,3e8]},{"s":"RUS:SBER","d":[7.6e10,1e5]},{"s":"NSE:BAJAJ_AUTO","d":[3e10,null]}]}`)
+	}))
+	defer srv.Close()
+	got, err := TVScan{HTTP: srv.Client(), Base: srv.URL}.Sizes(context.Background(), []string{"US:BRK-B", "HKEX:00700", "MOEX:SBER", "NSE:BAJAJ-AUTO", "XAMS:ASML", "CME:NQ", "SSE:000001", "CRYPTOCAP:TOTAL"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]Size{"US:BRK-B": {1.25e12, 1.9e9}, "HKEX:00700": {4.1e11, 3e8}, "MOEX:SBER": {7.6e10, 1e5}, "NSE:BAJAJ-AUTO": {3e10, 0}}; !maps.Equal(got, want) {
+		t.Errorf("sizes %+v, want %+v", got, want)
+	}
+	if want := []string{"NASDAQ:BRK.B", "NYSE:BRK.B", "AMEX:BRK.B", "CBOE:BRK.B", "OTC:BRK.B", "HKEX:700", "RUS:SBER", "NSE:BAJAJ_AUTO", "EURONEXT:ASML"}; requests != 1 || asked.Conversion.To != "usd" || !slices.Equal(asked.Symbols.Tickers, want) {
+		t.Errorf("%d requests, in %q for %q, want %q", requests, asked.Conversion.To, asked.Symbols.Tickers, want)
 	}
 }
