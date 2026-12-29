@@ -69,6 +69,9 @@ func (a *application) watchSortButton(t *ui.Theme, key, label string, width func
 	} else {
 		b.Style(s.Width(width), s.NoShrink(true), s.Justify(s.End))
 	}
+	if key == "vol" || key == "cap" {
+		b.Tooltip(lang.T("折算成美元"))
+	}
 	hover := ui.NewSignal(false)
 	b.OnHover(hover.Set).OnClick(func() {
 		a.set.WatchSort = a.set.WatchSort.next(key)

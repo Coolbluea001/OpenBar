@@ -196,6 +196,100 @@ func (s TVScan) Extended(ctx context.Context, ids []string, now time.Time) (map[
 	return out, nil
 }
 
+// Size is how large a listed market is, in US dollars: its market cap and
+// the day's turnover, 0 for one it has none of, as a fund's market cap.
+type Size struct{ Cap, Turnover float64 }
+
+// tvTickers are the names TradingView may have the stock id under: a US one
+// trades on an exchange OpenBar's name does not tell, the over-the-counter
+// market last. None for what has no size: a future, an index, a pair.
+func tvTickers(id string) []string {
+	in, ok := InstrumentOf(id)
+	if !ok || in.Index || in.Future || in.FX || in.Spot > 0 || IsCnFuture(id) {
+		return nil
+	}
+	prefix, code, _ := strings.Cut(id, ":")
+	switch prefix {
+	case "US":
+		code = strings.ReplaceAll(code, "-", ".")
+		return []string{"NASDAQ:" + code, "NYSE:" + code, "AMEX:" + code, "CBOE:" + code, "OTC:" + code}
+	case "HKEX":
+		return []string{prefix + ":" + strings.TrimLeft(code, "0")}
+	case "MOEX":
+		prefix = "RUS"
+	case "XAMS", "XBRU", "XLIS", "XDUB":
+		prefix = "EURONEXT"
+	case "XOSL":
+		prefix = "OSL"
+	}
+	return []string{prefix + ":" + strings.ReplaceAll(code, "-", "_")} // BAJAJ-AUTO, BT-A
+}
+
+// Sizes are the stocks' of ids, by id, all in one request; without those the
+// scanner does not have.
+func (s TVScan) Sizes(ctx context.Context, ids []string) (map[string]Size, error) {
+	var tickers []string
+	of := map[string]string{}
+	for _, id := range ids {
+		for _, t := range tvTickers(id) {
+			of[t] = id
+			tickers = append(tickers, t)
+		}
+	}
+	if len(tickers) == 0 {
+		return nil, nil
+	}
+	rows, err := s.scan(ctx, "global", "watchlist", map[string]any{
+		"symbols":          map[string]any{"tickers": tickers},
+		"price_conversion": map[string]string{"to_currency": "usd"},
+		"columns":          []string{"market_cap_basic", "Value.Traded"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Size{}
+	for _, row := range rows {
+		id := of[row.S]
+		if _, seen := out[id]; id == "" || len(row.D) < 2 || seen && strings.HasPrefix(row.S, "OTC:") {
+			continue
+		}
+		out[id] = Size{number(row.D[0]), number(row.D[1])}
+	}
+	return out, nil
+}
+
+// Coin is a coin with its price and market cap in US dollars. Several go by
+// one code: AI was three in December 2026, told apart by their prices.
+type Coin struct {
+	Code       string
+	Price, Cap float64
+}
+
+// Coins are those that go by codes, in one request.
+func (s TVScan) Coins(ctx context.Context, codes []string) ([]Coin, error) {
+	if len(codes) == 0 {
+		return nil, nil
+	}
+	rows, err := s.scan(ctx, "coin", "watchlist", map[string]any{
+		"filter":  []map[string]any{{"left": "base_currency", "operation": "in_range", "right": codes}, {"left": "market_cap_calc", "operation": "nempty"}},
+		"columns": []string{"base_currency", "close", "market_cap_calc"},
+		"range":   []int{0, 10 * len(codes)},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []Coin
+	for _, row := range rows {
+		if len(row.D) < 3 {
+			continue
+		}
+		c := Coin{Price: number(row.D[1]), Cap: number(row.D[2])}
+		json.Unmarshal(row.D[0], &c.Code)
+		out = append(out, c)
+	}
+	return out, nil
+}
+
 // notACoin is whether TradingView's coin base, described as desc, is
 // another thing's price: a stablecoin's, which does not move, a wrapped or
 // staked coin's, a tokenized stock's or gold's. TradingView files none of

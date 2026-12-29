@@ -180,6 +180,7 @@ type application struct {
 	found                            foundCache
 	dayOpens                         map[string]dayOpen  // Binance's markets' prices as the day began, by symbol
 	ext                              map[string]extState // US stocks' pre-market and after-hours prices, by symbol
+	sizes                            watchSizes          // the watchlist's turnovers and market caps
 	paper                            paperForm           // the live paper trading bar's order being made
 	trading                          tradingState
 	realTrade                        realTradingState
@@ -684,6 +685,7 @@ func (a *application) refreshQuoteContext() {
 	maps.DeleteFunc(a.dayOpens, func(_ string, o dayOpen) bool { return o.day != day })
 	a.askDayOpens(syms)
 	a.askExtended()
+	a.askSizes()
 	const extLimit = 128
 	if len(a.ext) > extLimit {
 		keep := make(map[string]bool, len(syms))
@@ -1241,7 +1243,7 @@ func holdPrices(sc *prices, shown prices) bool {
 var olderPause = 5 * time.Second
 
 // loadOlder fetches the page before the first bar once the view nears it, or
-// while the backtest's range needs it.
+// while something on the chart needs it.
 func (a *application) loadOlder() {
 	a.loadOlderCompares()
 	bars, _ := a.displayBars()
@@ -1251,7 +1253,7 @@ func (a *application) loadOlder() {
 	}
 	v := a.view
 	a.clampView(&v, a.plotW, n)
-	if from, _ := v.span(a.plotW, n); from > 200 && a.strategyFill() != fillLoading {
+	if from, _ := v.span(a.plotW, n); from > 200 && !a.wantsOlder() {
 		return
 	}
 	a.older = true
@@ -1287,7 +1289,7 @@ func (a *application) olderCame(got []market.Bar, err error) {
 	if err != nil {
 		a.olderFailed = time.Now()
 		a.olderFails++
-		a.retryStrategyFill()
+		a.retryOlder()
 		if len(got) == 0 {
 			return
 		}
@@ -1298,7 +1300,8 @@ func (a *application) olderCame(got []market.Bar, err error) {
 	if bars := a.loaded(); len(bars) > 0 {
 		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= bars[0].T })]
 	}
-	if len(got) == 0 {
+	if len(got) == 0 { // a full page of bars already here is no older one, and would be asked for again without end
+		a.atStart = err == nil
 		return
 	}
 	var edgeT int64
