@@ -818,6 +818,10 @@ func (a *application) open(sym, iv string) {
 	if sym != a.symbol { // undo stays with the market it was done on
 		a.undo, a.redo, a.lastEdit = nil, nil, ""
 	}
+	offset := a.home()
+	if sym != a.symbol { // the room on the right stays for the next market
+		offset = a.margin()
+	}
 	var replay replayState // a replay is of the market it cut, kept to another bar size of it
 	if sym == a.symbol && iv != a.interval && a.replay.active && a.replay.lead == nil {
 		replay = a.carriedReplay(iv)
@@ -832,7 +836,7 @@ func (a *application) open(sym, iv string) {
 	a.olderFailed, a.olderFails = time.Time{}, 0
 	a.resetPineHistory()
 	a.pendingFit, a.gotoAt = "", 0
-	a.view.offset = a.home()
+	a.view.offset = offset
 	beforeCompares := len(a.compares)
 	a.compares = slices.DeleteFunc(a.compares, func(cs *compareSeries) bool { return cs.Symbol == sym })
 	if beforeCompares > 0 && len(a.compares) == 0 {
@@ -1161,7 +1165,7 @@ func (a *application) receiveBars(f *sharedFeed, got []market.Bar, refetch bool)
 				case p.reset:
 					reset = reset || c.replay.active
 					c.replay, c.glide = replayState{}, glide{}
-					c.bars, c.atStart, c.view.offset = p.bars, len(got) < pageSize, a.home()
+					c.bars, c.atStart, c.view.offset = p.bars, len(got) < pageSize, a.margin()
 				case c.replay.active:
 					c.replay.full = p.bars
 					a.restoreReplay()
@@ -2388,6 +2392,16 @@ func (a *application) priceDecimals(sym string, sample float64) int {
 // home is where the newest bar rests: as many bars from the right edge as
 // the settings leave room for.
 func (a *application) home() float32 { return float32(a.set.Chart.RightBars) }
+
+// margin is the room now right of the newest bar, in bars: home's when the
+// view is back in the past, or on 分时, whose room is what its session has
+// left to trade.
+func (a *application) margin() float32 {
+	if a.view.offset < 0 || a.interval == intradayKey {
+		return a.home()
+	}
+	return a.view.offset
+}
 
 // clampView is clamp for the chart's view v in a plot w wide, its edges
 // locked when the settings say.
