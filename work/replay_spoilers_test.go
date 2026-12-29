@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"image"
 	"image/draw"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -270,4 +271,75 @@ func TestReplaySyncOfOldTabs(t *testing.T) {
 	if got, _ := json.Marshal(s); !bytes.Equal(got, old) {
 		t.Fatalf("an old tab is written %s, was %s", got, old)
 	}
+}
+
+// A market's feed back after so long that its page starts over leaves the
+// charts following replays in them, in every window, showing none of its new
+// bars; so does one that came back while their tab was away. Once the page of
+// the replay's time is in, each shows what it did.
+func TestReplayFollowersKeepThroughAReconnect(t *testing.T) {
+	a, qs, _ := syncApp("3h")
+	first := a.cells
+	w := windowFrom(windowSettings{Key: "chart-1", tabSettings: tabSettings{Layout: "2h"}}, []*cell{
+		newCell(chartSettings{Symbol: "BTCUSDT", Interval: "15m"}, a.set.Chart), newCell(chartSettings{Symbol: "ETHUSDT", Interval: "1h"}, a.set.Chart)})
+	a.windows = append(a.windows, w)
+	eth := slices.Clone(first[2].bars)
+	for i, c := range w.cells {
+		a.on(c, func() { a.open(c.symbol, c.interval) })
+		c.loading, c.atStart, c.stream, c.bars = false, true, live, [][]market.Bar{qs, eth}[i]
+	}
+	followers := []*cell{first[2], w.cells[1]}
+	leads := []*cell{first[0], w.cells[0]}
+	a.on(leads[0], func() { a.cutAt(len(qs) - 80) })
+	a.on(leads[1], func() { a.cutAt(len(qs) - 160) })
+	shown := []int{len(followers[0].bars), len(followers[1].bars)}
+	if shown[0] <= shown[1] || followers[0].share != followers[1].share {
+		t.Fatalf("the replays show %v bars, on one feed: %v", shown, followers[0].share == followers[1].share)
+	}
+
+	all := eth
+	reconnect := func(when string) (answer func()) {
+		t.Helper()
+		var jobs []func()
+		a.spawn = func(f func()) { jobs = append(jobs, f) }
+		later := fakeBars(fullPageBars, hourMs)
+		for i := range later { // ten hours missed
+			later[i].T = all[len(all)-1].T + int64(i+11)*hourMs
+		}
+		all = append(slices.Clone(all), later...)
+		a.bin.HTTP = &http.Client{Transport: &klineServer{bars: all, iv: "1h"}}
+		a.receiveBars(followers[0].share, slices.Clone(later), true)
+		return func() {
+			for len(jobs) > 0 {
+				f := jobs[0]
+				jobs = jobs[1:]
+				f()
+			}
+			for i, c := range followers {
+				if len(c.bars) != shown[i] || c.bars[len(c.bars)-1] != eth[shown[i]-1] {
+					t.Errorf("%s, its page in, window %d shows %d bars, want %d", when, i, len(c.bars), shown[i])
+				}
+			}
+		}
+	}
+	keep := func(when string) {
+		t.Helper()
+		for i, c := range followers {
+			if c.replay.lead != leads[i] {
+				t.Errorf("%s window %d's chart follows %v", when, i, c.replay.lead)
+			}
+			if n := len(c.bars); n > 0 && c.bars[n-1].T > eth[shown[i]-1].T {
+				t.Errorf("%s window %d shows a bar of %v, the replay being at %v", when, i, time.UnixMilli(c.bars[n-1].T).UTC(), time.UnixMilli(eth[shown[i]-1].T).UTC())
+			}
+		}
+	}
+	answer := reconnect("reconnected")
+	keep("reconnected")
+	answer()
+
+	a.addTab(tabSettings{Charts: []chartSettings{{Symbol: "SOLUSDT", Interval: "1h"}}})
+	answer = reconnect("reconnected while away")
+	a.showTab(0)
+	keep("reconnected while away")
+	answer()
 }
