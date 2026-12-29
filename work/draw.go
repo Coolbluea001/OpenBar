@@ -810,7 +810,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	if plot.H > 0 {
 		a.shown = sc
 	}
-	dm := mapper{v: v, w: plot.W, h: plot.H, bars: bars, iv: a.intervalMs(), sc: sc, ax: ax}
+	dm := mapper{v: v, w: plot.W, h: plot.H, bars: bars, iv: a.intervalMs(), sched: a.schedule(), sc: sc, ax: ax}
 	y := func(price float64) float32 { return plot.Y + sc.y(price, ax) }
 	priceAt := func(py float32) float64 { return sc.at(py-plot.Y, ax) }
 	last := bars[n-1]
@@ -1187,7 +1187,7 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 				label(p, axisX, cy, span(priceText(pr), size+0.5, k.onLabel, 0), alignStart)
 			}
 		}
-		ts := span(st.crossTime(timeAt(bars, float32(i), ivMs), ivMs), size+0.5, k.onLabel, 0)
+		ts := span(st.crossTime(timeAtSched(bars, float32(i), ivMs, m.sched), ivMs), size+0.5, k.onLabel, 0)
 		w, _ := paintTextSize(p, 0, ts)
 		bx := min(max(cx-w/2-8, plot.X), plot.X+plot.W-w-16)
 		p.Fill(ui.Rect{X: bx, Y: bottom + 3, W: w + 16, H: timeH - 6}, k.label, 2)
