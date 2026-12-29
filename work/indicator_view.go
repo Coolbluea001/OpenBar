@@ -371,15 +371,22 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			}
 		}
 		// Why the script stopped on the chart's data and inputs as they are
-		// now, or "": a tick or an input can stop it or start it again.
-		stopped := ui.NewMemo(func() (why string) {
+		// now, or has too few bars to go on: a tick, an input or older bars
+		// can stop it or start it again.
+		type trouble struct {
+			why     string
+			stopped bool
+		}
+		wrong := ui.NewMemo(func() (w trouble) {
 			if kind.script == nil || ind.Hidden || kind.broken != "" {
 				return
 			}
 			owner.dataRevision.Get()
 			a.on(owner, func() {
 				if s := a.seriesFor(ind); s.vm != nil && s.vm.Err != nil {
-					why = lang.F("运行出错：%s", s.vm.Err.Error())
+					w = trouble{lang.F("运行出错：%s", s.vm.Err.Error()), true}
+				} else {
+					w.why = a.scriptFillNote(ind)
 				}
 			})
 			return
@@ -389,8 +396,12 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			fixedText(span(shorten(kind.broken, 48), 12, k.down, 0)).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical()))
 		case kind.script != nil && !ind.Hidden:
 			ui.Dynamic(func() {
-				if why := stopped.Get(); why != "" {
-					fixedText(span(shorten(why, 48), 12, k.down, 0)).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical())).Tooltip(why)
+				if w := wrong.Get(); w.why != "" {
+					ink := t.TextMuted
+					if w.stopped {
+						ink = k.down
+					}
+					fixedText(span(shorten(w.why, 48), 12, ink, 0)).Style(mygostyle.Margin(mygostyle.Pad(0, 4, 0, 0).Logical())).Tooltip(w.why)
 				}
 			})
 		case kind.live != nil && !ind.Hidden:
@@ -508,7 +519,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			}
 			return spans
 		}
-		ui.Show(func() bool { return stopped.Get() == "" }, func() {
+		ui.Show(func() bool { return !wrong.Get().stopped }, func() {
 			a.on(owner, func() { a.legendReadout(read).Style(mygostyle.Margin(0, 4)) })
 		})
 	})
