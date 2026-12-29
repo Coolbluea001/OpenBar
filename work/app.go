@@ -1143,7 +1143,7 @@ func (a *application) receiveBars(f *sharedFeed, got []market.Bar, refetch bool)
 	reset := false
 	defer func() {
 		if reset { // a replay ended by the refetch: the charts following it, or one that followed, sync again
-			a.syncReplays()
+			a.inEachWindow(a.syncReplays)
 		}
 	}()
 	for _, c := range f.cells {

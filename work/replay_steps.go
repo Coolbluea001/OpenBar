@@ -145,7 +145,7 @@ func (a *application) loadSubSteps() {
 	a.spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		sub := stepBars(ctx, feed, sym, key, iv.ms, from, until)
+		sub, _ := stepBars(ctx, feed, sym, key, iv.ms, from, until)
 		a.post(func() {
 			a.on(cell, func() {
 				if r := &a.replay; r.active && r.stepGen == gen {
@@ -157,23 +157,21 @@ func (a *application) loadSubSteps() {
 }
 
 // stepBars are sym's bars of key opening in [from, until), paged forward
-// from from, as many as replayStepPages pages hold.
-func stepBars(ctx context.Context, feed market.Feed, sym, key string, ms, from, until int64) []market.Bar {
-	var out []market.Bar
-	start := from
+// from from, as many as replayStepPages pages hold, and the time it has them
+// all up to.
+func stepBars(ctx context.Context, feed market.Feed, sym, key string, ms, from, until int64) (out []market.Bar, upTo int64) {
+	upTo = from
 	for range replayStepPages {
-		if start >= until {
+		if upTo >= until {
 			break
 		}
-		got, err := feed.Klines(ctx, sym, key, start+1000*ms-1, 1000)
-		got = slices.DeleteFunc(got, func(b market.Bar) bool { return b.T < start || b.T >= until })
-		if err != nil || len(got) == 0 {
+		got, end, err := barsAfter(ctx, feed, sym, key, ms, upTo-1, until-1)
+		if err != nil {
 			break
 		}
-		out = append(out, got...)
-		start = got[len(got)-1].T + ms
+		out, upTo = append(out, got...), end+1
 	}
-	return out
+	return out, upTo
 }
 
 // ownSteps are bars of a chart following another market's replay, of the size
@@ -225,21 +223,21 @@ func (a *application) loadOwnSteps(step string, ms, from, at int64) {
 	a.spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		got := stepBars(ctx, feed, sym, step, ms, from, until)
+		got, upTo := stepBars(ctx, feed, sym, step, ms, from, until)
 		a.post(func() {
 			o := &cell.replay.own
 			if o.asked != ask || cell.symbol != sym || cell.interval != iv {
 				return
 			}
 			o.asked = nil
-			if len(got) == 0 || got[len(got)-1].T+ms < at {
+			if len(got) == 0 || upTo < at {
 				o.failed = time.Now()
 			}
 			if len(got) == 0 {
 				return
 			}
-			o.from, o.upTo, o.bars = from, got[len(got)-1].T+ms, got
-			a.syncReplays()
+			o.from, o.upTo, o.bars = from, upTo, got
+			a.on(cell, a.syncReplays)
 			a.publishUI()
 		})
 	})

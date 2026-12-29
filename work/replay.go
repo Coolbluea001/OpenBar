@@ -90,34 +90,92 @@ type replayPending struct {
 	other bool
 }
 
-// forOther is p for a chart of another market. The replay's newest bar ends
-// its length after it opened there, not at the next one's open, which past a
-// weekend or a night the other market traded through.
+// forOther is p for a chart of another market.
 func (p *replayPending) forOther() *replayPending {
 	o := *p
-	o.other = true
-	if s, ok := intervalOf(p.step); ok && s.ms < monthMs {
-		if i := firstBarAt(p.bars, p.at) - 1; i >= 0 {
-			o.at = min(p.at, p.bars[i].T+s.ms)
-		}
-	}
+	o.other, o.at = true, p.moment().at
 	return &o
 }
 
-// closedBy is whether the chart's bar b, the one after it opening at next,
-// belongs in a replay of another market that has got to p. In days, weeks or
-// months alike on both, it does on the same date, whatever hours the two
-// markets keep; else once it has closed.
-func (p *replayPending) closedBy(b market.Bar, next int64, iv string, ms int64) bool {
-	if lead := firstBarAt(p.bars, p.at) - 1; p.step == iv && lead >= 0 {
-		if of, ok := sessionPeriod(iv); ok {
-			return of(b.T) <= of(p.bars[lead].T)
-		}
+// replayMoment is how far a replay has got, as other markets are held
+// against it: its newest bar, of size step, opened at open and closed at at.
+type replayMoment struct {
+	open, at int64
+	step     string
+}
+
+func (p *replayPending) moment() replayMoment {
+	i := firstBarAt(p.bars, p.at) - 1
+	if i < 0 {
+		return replayMoment{p.at - 1, p.at, p.step}
 	}
-	if ms < monthMs {
-		next = min(next, b.T+ms)
+	open := p.bars[i].T
+	return replayMoment{open, closedAt(open, p.step, p.at), p.step}
+}
+
+// replayMoment is where the chart's replay, or the one it follows, has got to.
+func (a *application) replayMoment() (m replayMoment) {
+	r := &a.replay
+	switch {
+	case r.lead != nil:
+		a.on(r.lead, func() { m = a.replayMoment() })
+		return m
+	case r.pending != nil:
+		return r.pending.moment()
 	}
-	return next <= p.at
+	m = replayMoment{open: a.replayAt(), step: a.interval}
+	if r.subbed() {
+		m.step = r.step
+	}
+	m.at = closedAt(m.open, m.step, a.replayEndAt())
+	return m
+}
+
+// closedAt is when a bar of iv opening at t closed, the one after it opening
+// at next: its length on, and not at that open, which past a weekend or a
+// night other markets traded through.
+func closedAt(t int64, iv string, next int64) int64 {
+	if s, ok := intervalOf(iv); ok && s.ms < monthMs {
+		return min(next, t+s.ms)
+	}
+	return next
+}
+
+// closed is whether another market's bar b of iv, the one after it opening at
+// next, belongs in a replay that has got to m. In days, weeks or months alike
+// on both, it does on the same date, whatever hours the two markets keep;
+// else once it has closed.
+func (m replayMoment) closed(b market.Bar, next int64, iv string) bool {
+	if of, ok := sessionPeriod(iv); ok && m.step == iv {
+		return of(b.T) <= of(m.open)
+	}
+	return closedAt(b.T, iv, next) <= m.at
+}
+
+// replayed is another market's bars of iv up to the replay's time.
+func (a *application) replayed(bars []market.Bar, iv string) []market.Bar {
+	m, n, next := a.replayMoment(), len(bars), int64(math.MaxInt64)
+	for n > 0 && !m.closed(bars[n-1], next, iv) {
+		n--
+		next = bars[n].T
+	}
+	return bars[:n:n]
+}
+
+// barEnd is when what the chart tells of its bar opening at t ends: as the
+// bar closes, or where a replay stepping by smaller ones has got to in it.
+func (a *application) barEnd(t int64) int64 {
+	end := t + a.intervalMs()
+	if a.replay.active {
+		end = min(end, a.replayMoment().at)
+	}
+	return end
+}
+
+// replayForming is whether the chart's bar opening at t is still forming in a
+// replay: its trades, kept by the whole bar, tell what is to come.
+func (a *application) replayForming(t int64) bool {
+	return a.replay.subbed() && a.barEnd(t) < t+a.intervalMs()
 }
 
 // monthMs is the shortest a month's bar is.
@@ -131,8 +189,8 @@ func sessionPeriod(iv string) (func(t int64) int64, bool) {
 	switch iv {
 	case "1d":
 		return day, true
-	case "1w": // from Monday; 1 January 1970 was a Thursday
-		return func(t int64) int64 { return (day(t) + 3) / 7 }, true
+	case "1w": // 1 January 1970 was a Thursday; MT5's open on Sunday, for the week from Monday
+		return func(t int64) int64 { return (day(t) + 5) / 7 }, true
 	case "1M":
 		return func(t int64) int64 {
 			d := time.UnixMilli(day(t) * dayMs).UTC()
@@ -345,7 +403,7 @@ func (a *application) syncReplays() {
 	for _, lead := range leads {
 		a.on(lead, func() { points[lead] = a.replayPoint() })
 	}
-	for _, c := range a.allCells() {
+	for _, c := range a.cells { // another tab's or window's have replays of their own
 		lead := leads[c.symbol]
 		if lead == nil {
 			lead = first
@@ -492,8 +550,8 @@ func (a *application) restoreReplay() {
 		finer := ok && formsBars(s.ms, a.intervalMs())
 		switch {
 		case p.other:
-			j := i
-			for i >= 0 && !p.closedBy(r.full[i], next, a.interval, a.intervalMs()) {
+			j, m := i, p.moment()
+			for i >= 0 && !m.closed(r.full[i], next, a.interval) {
 				next = r.full[i].T
 				i--
 			}
