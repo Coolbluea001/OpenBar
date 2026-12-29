@@ -58,9 +58,11 @@ Authorization: Bearer YOUR_LOCAL_API_KEY
 
 以下调用会妨碍用户，会被拒绝并说明原因：
 
-- 有对话框打开时，`chart_select` 和 `replay_start`。
-- 实盘下单栏打开时，用 `chart_select` 切到其他品种，以及任何 `replay_start`。
+- 有对话框打开时，`chart_select`、`replay_start`，以及用 `chart_update` 换品种。
+- 实盘下单栏打开时，用 `chart_select` 或 `chart_update` 换到其他品种，以及任何 `replay_start`。
 - `replay_start`、`replay_stop` 会丢掉回放里的模拟成交或挂单时。只有用户同意后才传 `discardTrades: true`。
+
+`POST /api/chart` 就是 `chart_update`，拒绝的情况相同。只换周期不受限制。
 
 早于该品种第一根 K 线的时间会报错，并写出解析到的时间。回放中 `chart_bars`、`chart_export`、`chart_snapshot` 和 `footprint` 只到回放时间为止；`chart_state` 的 `lastPrice`、`history_bars` 和衍生品类工具不受回放限制。
 

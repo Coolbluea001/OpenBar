@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -257,5 +258,66 @@ func TestAgentTimesOutOfReach(t *testing.T) {
 		if out, code := capabilityHTTP(t, base, "", c.name, map[string]any{"time": c.at}); code != http.StatusBadRequest || !strings.Contains(out["error"].(string), c.why) {
 			t.Errorf("%s %v: %d %v", c.name, c.at, code, out)
 		}
+	}
+}
+
+// Neither path to chart_update takes another market under an open order bar,
+// on any chart the layout's sync or a linked window would take along, nor
+// behind a dialog. Another bar size of the same market is no such change.
+func TestAgentChartUpdateKeepsTheOrderBar(t *testing.T) {
+	a, onMain, base, _ := replayAPI(t)
+	charts := func() (got string) {
+		onMain(func() {
+			for _, c := range a.windowCells() {
+				got += c.symbol + " " + c.interval + ", "
+			}
+		})
+		return got
+	}
+	onMain(func() {
+		a.set.Sync.Symbol = true
+		w := windowFrom(windowSettings{Key: "chart-1", Link: true}, []*cell{newCell(chartSettings{Symbol: "BTCUSDT", Interval: "1h"}, a.set.Chart)})
+		a.windows = append(a.windows, w)
+	})
+	paths := []string{"/api/chart", "/api/tools/chart_update"}
+	mcp := &mcpClient{t: t, url: base + "/mcp"}
+	refused := func(why string) {
+		t.Helper()
+		was := charts()
+		for _, raw := range []string{`{"symbol":"SOLUSDT"}`, `{"symbol":"SOLUSDT","interval":"4h"}`} {
+			for _, path := range paths {
+				var out map[string]any
+				if code := drawingHTTP(t, base, http.MethodPost, path, raw, &out); code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out["error"]), why) {
+					t.Errorf("%s %s: %d %v, want it to say %q", path, raw, code, out, why)
+				}
+			}
+		}
+		if _, bad, text := mcp.tool("chart_update", map[string]any{"symbol": "SOLUSDT"}); !bad || !strings.Contains(text, why) {
+			t.Errorf("MCP: %v %s, want it to say %q", bad, text, why)
+		}
+		if got := charts(); got != was {
+			t.Errorf("refused, the charts went from %s to %s", was, got)
+		}
+	}
+	resized := func(iv string) {
+		t.Helper()
+		for i, path := range paths {
+			var out map[string]any
+			raw := []string{`{"interval":"` + iv + `"}`, `{"symbol":"BTCUSDT","interval":"1h"}`}[i]
+			if code := drawingHTTP(t, base, http.MethodPost, path, raw, &out); code != http.StatusOK || out["symbol"] != "BTCUSDT" {
+				t.Errorf("%s %s: %d %v", path, raw, code, out)
+			}
+		}
+	}
+	onMain(func() { a.realTrade.On = true })
+	refused("live trading")
+	resized("4h")
+	onMain(func() { a.realTrade.On, a.gotoOpen = false, true })
+	refused("dialog")
+	resized("15m")
+	onMain(func() { a.gotoOpen = false })
+	capabilityOK(t, base, "", "chart_update", map[string]any{"symbol": "SOLUSDT"})
+	if got := charts(); strings.Count(got, "SOLUSDT") != 3 {
+		t.Errorf("with nothing open, the charts are %s", got)
 	}
 }

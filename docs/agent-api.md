@@ -58,9 +58,11 @@ Chart tools use the main window's current tab. `chart_list` identifies its open 
 
 Calls that would act against the user are refused with a reason:
 
-- `chart_select` and `replay_start` while a dialog is open.
-- `chart_select` to another market, and any `replay_start`, while the live trading bar is open.
+- `chart_select`, `replay_start`, and `chart_update` to another market, while a dialog is open.
+- `chart_select` or `chart_update` to another market, and any `replay_start`, while the live trading bar is open.
 - `replay_start` and `replay_stop` when they would discard the replay's paper trades or orders. Pass `discardTrades: true` only after the user agreed.
+
+`POST /api/chart` is `chart_update` and refuses the same. Changing only the interval is always allowed.
 
 A time before the market's first bar is an error that repeats the time as it was read. In a replay `chart_bars`, `chart_export`, `chart_snapshot` and `footprint` stop at the replay's time. `lastPrice` in `chart_state`, `history_bars` and the derivatives tools do not.
 
