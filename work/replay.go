@@ -388,9 +388,6 @@ func (a *application) replayPoint() *replayPending {
 // unless the layout has them keep to themselves. It converges: run after
 // anything that moves a replay or changes the charts.
 func (a *application) syncReplays() {
-	if a.clockEl.Valid() {
-		a.clockEl.Repaint()
-	}
 	shown := a.cells[:a.shownCells()]
 	leads := map[string]*cell{}
 	var first *cell // the one charts of other markets follow

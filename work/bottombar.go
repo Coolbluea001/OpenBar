@@ -59,9 +59,10 @@ func (a *application) bottomBar(t *ui.Theme, k palette) {
 	}
 	row := ui.Row().Key("bottom-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(bottomBarH), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 6, 0, pad).Logical()), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0))
 	zone := ui.NewSignal(a.set.Chart.Zone)
+	replay := modelValue(a, a.replayClock)
 	clockWidth := ui.NewMemo(func() float32 {
 		zone.Get()
-		return c.ShapeText(a.clockLabel(c.Now()), clockStyle, 0).Width + 18
+		return c.ShapeText(cmp.Or(replay.Get(), a.clockLabel(c.Now())), clockStyle, 0).Width + 18
 	})
 	row.Children(func() {
 		if !a.set.DrawTools {
@@ -82,7 +83,7 @@ func (a *application) bottomBar(t *ui.Theme, k palette) {
 		}
 		g.Children(func() { ui.Icon(calendarIcon).Style(mygostyle.Width(15), mygostyle.Height(15)) }).OnClick(a.openGoto)
 		ui.Box().Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
-		a.clockButton(t, k, zone, clockWidth)
+		a.clockButton(t, k, zone, replay, clockWidth)
 	})
 }
 
@@ -290,45 +291,32 @@ func (a *application) clockLabel(now time.Time) string {
 	return clockSecondsText(now, st.Clock12) + " " + zoneLabel(st.loc(), now)
 }
 
-// replayClock is the time the active chart's replay has got to, as its
-// newest bar closes, and whether it is in one.
-func (a *application) replayClock() (time.Time, bool) {
-	c := a.activeCell()
-	if !c.replay.active {
-		return time.Time{}, false
+// replayClock is the time the chart's replay has got to in its zone, "" out
+// of one: the day, week or month of its newest bar, else when that closed.
+func (a *application) replayClock() string {
+	if !a.replay.active {
+		return ""
 	}
-	lead := cmp.Or(c.replay.lead, c)
-	r := &lead.replay
-	if r.pending != nil {
-		return time.UnixMilli(r.pending.at), true
+	st := &a.set.Chart
+	m := a.replayMoment()
+	iv, _ := intervalOf(m.step)
+	at := m.at
+	if iv.ms >= dayMs {
+		at = m.open
 	}
-	if r.cut >= len(r.full) {
-		return time.Time{}, false
-	}
-	var at int64
-	a.on(lead, func() { at = a.replayEndAt() })
-	open, step := r.full[r.cut].T, lead.interval
-	if r.subbed() {
-		open, step = r.sub[r.subCut].T, r.step
-	}
-	// Not the next bar's open, which past a weekend is days on. A month's
-	// bar is 28 days at least.
-	if iv, ok := intervalOf(step); ok && iv.ms < 28*dayMs {
-		at = min(at, open+iv.ms)
-	}
-	return time.UnixMilli(at), true
+	return st.crossTime(at, iv.ms) + " " + zoneLabel(st.loc(), time.UnixMilli(at))
 }
 
 // clockButton is text, the time now in the chart's zone, every second, or in
 // a replay the time that has got to, in the accent colour. A click picks
 // another zone.
-func (a *application) clockButton(t *ui.Theme, k palette, zone *ui.Signal[string], width *ui.Memo[float32]) {
+func (a *application) clockButton(t *ui.Theme, k palette, zone, replay *ui.Signal[string], width *ui.Memo[float32]) {
 	c := ui.Current()
 	open := ui.NewSignal(a.zoneMenu)
 	b := ui.ButtonBase().Key("clock").Label(lang.T("时区")).Tooltip(func() string {
 		tip := lang.F("时区：%s", lang.T(labelOf(timeZones, zone.Get())))
-		if at, ok := a.replayClock(); ok {
-			tip = lang.F("回放时间：%s", at.In(a.set.Chart.loc()).Format("2006-01-02 15:04")) + "\n" + tip
+		if at := replay.Get(); at != "" {
+			tip = lang.F("回放时间：%s", at) + "\n" + tip
 		}
 		return tip
 	}).Style(mygostyle.Width(width), mygostyle.Height(22), mygostyle.NoShrink(true), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.Hover(mygostyle.Background(k.hover)))
@@ -340,18 +328,18 @@ func (a *application) clockButton(t *ui.Theme, k palette, zone *ui.Signal[string
 	}))
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
 		now := p.Now()
-		shown, ink := now, t.TextMuted
-		if at, ok := a.replayClock(); ok {
-			shown, ink = at, k.accent
+		text, ink := replay.Peek(), k.accent
+		if text == "" {
+			text, ink = a.clockLabel(now), t.TextMuted
 		}
-		layout := p.ShapeText(a.clockLabel(shown), clockStyle, 0)
+		layout := p.ShapeText(text, clockStyle, 0)
 		if p.Hovered() || open.Peek() {
 			ink = t.Text
 		}
 		p.Text(layout, r.X+(r.W-layout.Width)/2, r.Y+(r.H-layout.Height)/2, ink)
 		p.RepaintAfter(now.Truncate(time.Second).Add(time.Second).Sub(now))
 	})
-	a.clockEl = b
+	ui.Watch(replay.Get, func(_, _ string) { b.Repaint() })
 	ui.Watch(open.Get, func(v, _ bool) { a.zoneMenu = v; b.Repaint() })
 	b.OnClick(func() { open.Set(!open.Peek()) })
 	ui.Popover(b, open, func(panel ui.Element) {
