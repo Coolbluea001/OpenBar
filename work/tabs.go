@@ -202,6 +202,7 @@ func (a *application) showCaptured(i int) {
 	a.maxed, a.splitHeld = -1, ""
 	a.cell = a.activeCell()
 	a.keepTabFed(t)
+	a.syncReplays()
 	a.save()
 }
 
