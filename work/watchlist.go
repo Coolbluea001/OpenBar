@@ -842,8 +842,16 @@ const watchBarH = 36
 // a section; the search, the columns and, on the right, the button folding
 // the column away. Under it, a name being typed for one of those.
 func (a *application) watchBar(t *ui.Theme, k palette) {
+	a.watchBarWith(t, k, nil)
+}
+
+func (a *application) watchBarWith(t *ui.Theme, k palette, right func()) {
 	deck := modelValue(a, func() string { return a.set.ActiveDeck })
-	ui.Row().Key("watch-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(watchBarH), mygostyle.NoShrink(true), mygostyle.Padding(0, 8), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center)).Children(func() {
+	barH, pad := float32(watchBarH), mygostyle.Padding(0, 8)
+	if a.phone {
+		barH, pad = phoneHeadH, mygostyle.Padding(mygostyle.Pad(0, 4, 0, 8).Logical())
+	}
+	ui.Row().Key("watch-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(barH), mygostyle.NoShrink(true), pad, mygostyle.Gap(2), mygostyle.Align(mygostyle.Center)).Children(func() {
 		name := func() string {
 			if d := deck.Get(); d != "" {
 				return d
@@ -884,6 +892,9 @@ func (a *application) watchBar(t *ui.Theme, k palette) {
 				fold = chevronLeftIcon
 			}
 			barButton("watch-fold", lang.T("折叠自选列表"), lang.T("折叠自选列表"), fold).OnClick(func() { a.foldWatch(true) })
+		}
+		if right != nil {
+			right()
 		}
 	})
 	edit := modelValue(a, func() [2]string { return [2]string{a.naming.what, a.naming.old} })

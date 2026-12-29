@@ -101,11 +101,14 @@ func (a *application) phoneHeader(t *ui.Theme, k palette, wide bool) {
 		}
 		ui.DynamicOn(modelValue(a, func() string { return a.set.Chart.Type }).Get, func(string) { a.chartTypeButton(t, k) })
 		a.indicatorsButton(t, k)
-		more := ui.ButtonBase().Key("phone-more").Style(mygostyle.Width(40), mygostyle.Height(40), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6)).Label(lang.T("更多功能"))
+		more := ui.ButtonBase().Key("phone-more").Style(mygostyle.Width(36), mygostyle.Height(36), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6)).Label(lang.T("更多功能"))
 		more.Children(func() {
 			ui.Icon(phoneMoreIcon).Style(mygostyle.Width(20), mygostyle.Height(20), mygostyle.TextColor(t.Text))
 		})
 		more.PopoverMenuButton(a.menu(a.phoneMoreMenu))
+		ui.Show(modelValue(a, a.hasGoogleAccount).Get, func() {
+			a.accountButton(t, k)
+		})
 	})
 }
 
@@ -156,7 +159,11 @@ func (a *application) phoneIntervals(t *ui.Theme, k palette) {
 
 func (a *application) phoneWatchPage(t *ui.Theme, k palette) {
 	ui.Column().Key("phone-watch").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Background(k.bg)).Children(func() {
-		a.watchBar(t, k)
+		a.watchBarWith(t, k, func() {
+			ui.Show(modelValue(a, a.hasGoogleAccount).Get, func() {
+				a.accountButton(t, k)
+			})
+		})
 		a.watchTable(t, k, func() float32 { return float32(math.Floor(float64(a.winW))) }, false)
 		// The chart is not up to tell of an alert firing. noticeBar keeps
 		// right of it clear for a price axis, which there is none of here.
