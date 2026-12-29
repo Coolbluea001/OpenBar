@@ -40,6 +40,30 @@ Authorization: Bearer YOUR_LOCAL_API_KEY
 
 图表接口作用于主窗口的当前标签页。`chart_list` 返回其中已打开的图表及其指标实例，包含布局暂时隐藏的图表。图表编号是该窗口中的索引，切换布局或标签页后应重新查询。绘图请求可以直接指定目标图表。
 
+## 选择图表与 K 线回放
+
+`chart_select` 把布局里显示的一个图表设为活动图表，和用鼠标点它一样。`chart_goto` 只滚动图表，不改变活动图表。`time` 可以是 Unix 毫秒、RFC 3339，或 `2026-12-02 09:30` 这样的本地日期；本地日期按 `timezone`（IANA 名称）解析，不填则用图表时区。
+
+```json
+{"time": "2026-12-02 09:30", "timezone": "America/New_York"}
+```
+
+用它调用 `replay_start`，图上只显示那时已收盘的 K 线。布局同步里的「回放」打开时，其他品种的图表也跟到同一时间。`replay_step` 接受 `bars`（负数为后退）或 `time`，每次最多 300 根，返回的 `stepped` 是实际走了几根。
+
+| 返回字段 | 含义 |
+| --- | --- |
+| `until`、`untilTime` | 最新显示的 K 线何时收盘，分别为 Unix 毫秒和 RFC 3339 |
+| `loading` | 更早的 K 线还在加载，稍后再查 `replay_state` |
+| `charts[].role` | `lead` 主图、`following` 跟随、`live` 实时 |
+
+以下调用会妨碍用户，会被拒绝并说明原因：
+
+- 有对话框打开时，`chart_select` 和 `replay_start`。
+- 实盘下单栏打开时，用 `chart_select` 切到其他品种，以及任何 `replay_start`。
+- `replay_start`、`replay_stop` 会丢掉回放里的模拟成交或挂单时。只有用户同意后才传 `discardTrades: true`。
+
+早于该品种第一根 K 线的时间会报错，并写出解析到的时间。回放中 `chart_bars`、`chart_export`、`chart_snapshot` 和 `footprint` 只到回放时间为止；`chart_state` 的 `lastPrice`、`history_bars` 和衍生品类工具不受回放限制。
+
 ## Pine 脚本
 
 | MCP 工具 | HTTP 别名接口 | 行为 |

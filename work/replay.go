@@ -106,8 +106,8 @@ type replayMoment struct {
 
 func (p *replayPending) moment() replayMoment {
 	i := firstBarAt(p.bars, p.at) - 1
-	if i < 0 {
-		return replayMoment{p.at - 1, p.at, p.step}
+	if i < 0 { // a time, of no bar
+		return replayMoment{open: p.at, at: p.at}
 	}
 	open := p.bars[i].T
 	return replayMoment{open, closedAt(open, p.step, p.at), p.step}
@@ -129,6 +129,24 @@ func (a *application) replayMoment() (m replayMoment) {
 	}
 	m.at = closedAt(m.open, m.step, a.replayEndAt())
 	return m
+}
+
+// nextStep is when what a step on would show closed, false with nothing in to
+// step to.
+func (a *application) nextStep() (int64, bool) {
+	r := &a.replay
+	bars, i, iv := r.full, r.cut+1, a.interval
+	if r.subbed() {
+		bars, i, iv = r.sub, r.subCut+1, r.step
+	}
+	if i >= len(bars) {
+		return 0, false
+	}
+	next := int64(math.MaxInt64)
+	if i+1 < len(bars) {
+		next = bars[i+1].T
+	}
+	return closedAt(bars[i].T, iv, next), true
 }
 
 // closedAt is when a bar of iv opening at t closed, the one after it opening

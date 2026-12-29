@@ -58,6 +58,21 @@ func TestAgentReplay(t *testing.T) {
 	if out["stepped"] != float64(22) {
 		t.Fatalf("stepped %v", out["stepped"])
 	}
+	// The footprint reads no bar after it.
+	onMain(func() {
+		c := a.cells[0]
+		c.fp = newFootprint(c.gen, 1)
+		c.fp.stop = func() {}
+		for _, b := range bars {
+			c.fp.bars[b.T] = &fpBar{Buy: 1}
+		}
+	})
+	if got := capabilityOK(t, base, "", "footprint", nil); got["time"] != float64(bars[519].T) {
+		t.Fatalf("the footprint of the bar at %v, want %d", got["time"], bars[519].T)
+	}
+	if out, code := capabilityHTTP(t, base, "", "footprint", map[string]any{"time": bars[520].T}); code != http.StatusBadRequest {
+		t.Fatalf("the footprint of a bar to come: %v", out)
+	}
 	// On the chart following too, and what chart_bars reads of it.
 	capabilityOK(t, base, "", "chart_select", map[string]any{"chartId": 2})
 	check(capabilityOK(t, base, "", "replay_step", nil), 520)
@@ -161,5 +176,86 @@ func TestAgentReplayRefuses(t *testing.T) {
 	}
 	if _, code := capabilityHTTP(t, base, "", "replay_start", map[string]any{"time": "2026-12-02", "timezone": "Mars/Base"}); code != http.StatusBadRequest {
 		t.Errorf("a timezone of no place: %d", code)
+	}
+}
+
+// A time inside a day does not show that day, nor stepping to one the bar it
+// is in, and a bar's own times say their offset.
+func TestAgentReplayStopsBeforeTheTime(t *testing.T) {
+	a, onMain, base, bars := replayAPI(t)
+	out := capabilityOK(t, base, "", "replay_start", map[string]any{"time": bars[400].T})
+	out = capabilityOK(t, base, "", "replay_step", map[string]any{"time": bars[410].T + hourMs/2})
+	if out["until"] != float64(bars[410].T) || out["stepped"] != float64(10) {
+		t.Errorf("stepped %v, until %v, want 10 and %d", out["stepped"], out["until"], bars[410].T)
+	}
+	if got, err := time.Parse(time.RFC3339, out["untilTime"].(string)); err != nil || got.UnixMilli() != bars[410].T {
+		t.Errorf("untilTime %v", out["untilTime"])
+	}
+	capabilityOK(t, base, "", "replay_stop", nil)
+	days := fakeBars(60, dayMs)
+	for i := range days {
+		days[i].T += 10_000 * dayMs
+	}
+	onMain(func() {
+		c := a.cells[0]
+		a.on(c, func() { a.open("BTCUSDT", "1d") })
+		c.loading, c.atStart, c.stream, c.bars = false, true, live, days
+	})
+	out = capabilityOK(t, base, "", "replay_start", map[string]any{"time": days[40].T + 12*hourMs})
+	if out["until"] != float64(days[40].T) {
+		t.Errorf("at noon the day shown closed at %v, want the one before, at %d", out["until"], days[40].T)
+	}
+}
+
+// An agent does not take the market from under an open order bar, nor act
+// behind a dialog, which the user could not either; the chart it picks is one
+// in sight.
+func TestAgentChartSelectKeepsTheOrderBar(t *testing.T) {
+	a, onMain, base, bars := replayAPI(t)
+	refused := func(name string, args map[string]any, why string) {
+		t.Helper()
+		if out, code := capabilityHTTP(t, base, "", name, args); code != http.StatusBadRequest || !strings.Contains(out["error"].(string), why) {
+			t.Errorf("%s %v: %d %v, want it to say %q", name, args, code, out, why)
+		}
+	}
+	onMain(func() { a.realTrade.On = true })
+	refused("chart_select", map[string]any{"chartId": 2}, "live trading")
+	refused("replay_start", map[string]any{"time": bars[400].T}, "live trading")
+	capabilityOK(t, base, "", "chart_goto", map[string]any{"time": bars[300].T, "chartId": 2})
+	onMain(func() {
+		if a.active != 0 || a.cells[0].replay.active {
+			t.Errorf("chart %d active, replay %v", a.active, a.cells[0].replay.active)
+		}
+		a.on(a.cells[1], func() { a.open("BTCUSDT", "4h") }) // the same market is no other to order in
+	})
+	capabilityOK(t, base, "", "chart_select", map[string]any{"chartId": 2})
+	onMain(func() { a.realTrade.On, a.gotoOpen = false, true })
+	refused("chart_select", map[string]any{"chartId": 1}, "dialog")
+	refused("replay_start", map[string]any{"time": bars[400].T}, "dialog")
+	onMain(func() { a.gotoOpen, a.maxed = false, 1 })
+	capabilityOK(t, base, "", "chart_select", map[string]any{"chartId": 1})
+	onMain(func() {
+		if a.active != 0 || a.maxed != 0 {
+			t.Errorf("chart %d active, %d maximized", a.active, a.maxed)
+		}
+	})
+}
+
+// A time before the market's first bar is told as it was read, seconds taken
+// for milliseconds too.
+func TestAgentTimesOutOfReach(t *testing.T) {
+	_, _, base, bars := replayAPI(t)
+	for _, c := range []struct {
+		name string
+		at   any
+		why  string
+	}{
+		{"chart_goto", bars[0].T - 100*dayMs, "no bars back"},
+		{"replay_start", "1960-01-01", "no bars back"},
+		{"replay_start", 1_790_000_000, "1970-01-21"},
+	} {
+		if out, code := capabilityHTTP(t, base, "", c.name, map[string]any{"time": c.at}); code != http.StatusBadRequest || !strings.Contains(out["error"].(string), c.why) {
+			t.Errorf("%s %v: %d %v", c.name, c.at, code, out)
+		}
 	}
 }
