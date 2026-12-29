@@ -1393,6 +1393,19 @@ func (q ExtQuote) Live(now time.Time) bool {
 	return !weekday || now.Before(open) || !at.Before(open)
 }
 
+// Over is whether q is of an after-hours that has ended at now, at 20:00 in
+// New York, 17:00 on a half day: its price stands still till the pre-market,
+// whatever trades overnight, which neither source has.
+func (q ExtQuote) Over(now time.Time) bool {
+	n := now.In(newYork)
+	opens, ends := 16*time.Hour, 20*time.Hour
+	if halfDay(n) {
+		opens, ends = 13*time.Hour, 17*time.Hour
+	}
+	clock := time.Duration(sinceMidnight(now.UnixMilli())) * time.Millisecond
+	return q.Session == SessionPost && (n.Weekday() == time.Saturday || n.Weekday() == time.Sunday || clock < opens || clock >= ends)
+}
+
 // Extended is the pre-market or after-hours prices of the US stocks ids at
 // now, a score to a request: one without a price for a stock that has none,
 // as while the regular session runs. The stocks of a request that failed
