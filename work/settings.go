@@ -293,6 +293,10 @@ type chartSettings struct {
 // one the toolbar acts on, what they sync and the splits as dragged. It is
 // the settings' own fields, one tab's worth: see tabs.go.
 type tabSettings struct {
+	// ID tells the tab whose indicators are its on the user's other machines.
+	// Those from before it are numbered from 1, so that the first tab of each
+	// machine is one tab; a new one is this machine's alone.
+	ID     int64  `json:",omitzero"`
 	Layout string `json:",omitempty"`
 	Charts []chartSettings
 	Active int

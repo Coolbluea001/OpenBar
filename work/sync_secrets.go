@@ -299,7 +299,10 @@ func (a *application) secretsNow() (items map[string][]byte, unknown func(key st
 	}
 	skip["proxy"] = skip["proxy"] || selfProxy(s.Proxy)
 	skip["api"] = a.mobile
-	s.AutoTrade.Runs, s.AutoTrade.IndID = nil, 0 // of the charts here
+	// Of the charts here. The signals' webhook is switched on by machine, as a
+	// run is: with the strategy on both their charts, each would post, and
+	// what trades on it would order twice.
+	s.AutoTrade.Runs, s.AutoTrade.IndID, s.AutoTrade.SignalHook = nil, 0, false
 	for name, fields := range secretFields {
 		if skip[name] = skip[name] || a.editing; skip[name] { // half typed in the settings
 			continue
@@ -576,7 +579,7 @@ func (a *application) applySecrets(want map[string][]byte) error {
 				}
 				reflect.ValueOf(&next).Elem().FieldByName(f).Set(v.Elem())
 			}
-			next.AutoTrade.Runs, next.AutoTrade.IndID = a.set.AutoTrade.Runs, a.set.AutoTrade.IndID
+			next.AutoTrade.Runs, next.AutoTrade.IndID, next.AutoTrade.SignalHook = a.set.AutoTrade.Runs, a.set.AutoTrade.IndID, a.set.AutoTrade.SignalHook
 		case "hook":
 			var h sealedHook
 			json.Unmarshal(data, &h)

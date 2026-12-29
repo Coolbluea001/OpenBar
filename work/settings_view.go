@@ -813,7 +813,7 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 	}
 	if !a.mobile && a.set.SyncTo == "" { // a phone has no folder a cloud drive syncs
 		section(t, "同步文件夹")
-		sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。自选、画线、警报、笔记、指标模板、脚本和外观会逐条合并，两台电脑各改各的都会保留，同一条都改了就留较新的。图表版面留在各自的电脑上。不用注册，也不经过服务器。")
+		sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。自选、画线、警报、笔记、图上的指标、指标模板、脚本和外观会逐条合并，两台电脑各改各的都会保留，同一条都改了就留较新的。图表版面留在各自的电脑上。不用注册，也不经过服务器。")
 		row("文件夹", func() {
 			dir := a.set.SyncDir
 			if dir == "" {

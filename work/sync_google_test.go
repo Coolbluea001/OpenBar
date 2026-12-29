@@ -27,17 +27,18 @@ import (
 // fakeGoogle is Google's sign-in and one account's hidden Drive folder, as
 // strict about the protocol as Google is.
 type fakeGoogle struct {
-	t         *testing.T
-	srv       *httptest.Server
-	challenge string // of the sign-in under way
-	refresh   string // the token it takes, "" once revoked
-	access    string
-	issued    int
-	files     []fakeDriveFile // the oldest first
-	next      int
-	gets      int
-	deny      bool // the user says no
-	scope     string
+	t            *testing.T
+	srv          *httptest.Server
+	challenge    string // of the sign-in under way
+	refresh      string // the token it takes, "" once revoked
+	access       string
+	issued       int
+	files        []fakeDriveFile // the oldest first
+	next         int
+	gets         int
+	deny         bool // the user says no
+	scope        string
+	lists, looks int
 }
 
 type fakeDriveFile struct {
@@ -103,6 +104,7 @@ func (g *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if q := r.URL.Query(); q.Get("spaces") != "appDataFolder" || q.Get("orderBy") != "createdTime" {
 			g.t.Errorf("listed %v", q)
 		}
+		g.lists++
 		files := []map[string]string{}
 		for _, f := range g.files {
 			files = append(files, g.meta(f))
@@ -130,6 +132,9 @@ func (g *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(g.meta(g.files[len(g.files)-1]))
 	case at < 0:
 		fail(404, `{"error":{"message":"File not found"}}`)
+	case route == "GET /drive/files" && r.URL.Query().Get("alt") == "":
+		g.looks++
+		json.NewEncoder(w).Encode(g.meta(g.files[at]))
 	case route == "GET /drive/files" && r.URL.Query().Get("alt") == "media":
 		g.gets++
 		w.Write(g.files[at].data)
@@ -315,6 +320,40 @@ func TestGoogleTwoFiles(t *testing.T) {
 	}
 }
 
+// A look asks for the one file, a twentieth of what listing costs; the list
+// comes back once that is gone, or now and then for a second one.
+func TestGoogleLooksCheaply(t *testing.T) {
+	noSyncDelay(t)
+	g := newFakeGoogle(t)
+	a := g.machine()
+	a.googleSignIn()
+	d := a.googleAccount()
+	d.rev()
+	lists, looks := g.lists, g.looks
+	for range 20 {
+		if rev, err := d.rev(); err != nil || rev != a.syncer.mod {
+			t.Fatalf("rev %q, %v, last %q", rev, err, a.syncer.mod)
+		}
+	}
+	if g.lists != lists || g.looks != looks+20 {
+		t.Fatalf("20 looks: %d lists, %d files asked for", g.lists-lists, g.looks-looks)
+	}
+	g.add(slices.Clone(g.files[0].data))
+	d.listed = time.Now().Add(-googleList)
+	if rev, _ := d.rev(); rev != "" || g.lists != lists+1 {
+		t.Fatalf("a second file: rev %q, %d lists", rev, g.lists-lists)
+	}
+	a.pullSync()
+	if len(g.files) != 1 || a.syncer.err != "" {
+		t.Fatalf("%d files, %q", len(g.files), a.syncer.err)
+	}
+	g.files = nil
+	a.pullSync()
+	if len(g.files) != 1 || a.syncer.err != "" {
+		t.Fatalf("the file gone, %d made again, %q", len(g.files), a.syncer.err)
+	}
+}
+
 // A refused sign-in, one without Drive's box ticked, and one Google has
 // taken back say so and lose nothing; an expired access token is renewed.
 func TestGoogleTrouble(t *testing.T) {
@@ -400,7 +439,7 @@ func TestGoogleWatch(t *testing.T) {
 		synctest.Wait()
 		a.set.SyncTo = ""
 		a.updateSyncWatch()
-		if asked < 10 || asked > 25 {
+		if asked < 50 || asked > 70 {
 			t.Fatalf("asked %d times in an hour without an answer", asked)
 		}
 	})

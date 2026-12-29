@@ -2091,7 +2091,7 @@ var en = map[string]string{
 	"配置文件里没有设置":                  "The config file has no settings",
 	"配置文件里的脚本名不对：%s":             "Bad script name in the config file: %s",
 	"同步文件夹":                      "Sync folder",
-	"每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。自选、画线、警报、笔记、指标模板、脚本和外观会逐条合并，两台电脑各改各的都会保留，同一条都改了就留较新的。图表版面留在各自的电脑上。不用注册，也不经过服务器。": "Pick the same folder synced by iCloud Drive, OneDrive, Dropbox or Syncthing on every computer. Watchlists, drawings, alerts, notes, indicator templates, scripts and the look merge item by item: what two computers change apart is kept from both, and the newer wins where they changed the same one. Chart layouts stay on each computer. No sign-up, no server.",
+	"每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。自选、画线、警报、笔记、图上的指标、指标模板、脚本和外观会逐条合并，两台电脑各改各的都会保留，同一条都改了就留较新的。图表版面留在各自的电脑上。不用注册，也不经过服务器。": "Pick the same folder synced by iCloud Drive, OneDrive, Dropbox or Syncthing on every computer. Watchlists, drawings, alerts, notes, the indicators on the charts, templates, scripts and the look merge item by item: what two computers change apart is kept from both, and the newer wins where they changed the same one. Chart layouts stay on each computer. No sign-up, no server.",
 	"已和同步来的配置合并，原来的备份在 %s":             "Merged with the synced config. The one before is backed up at %s",
 	"已和同步来的配置合并":                       "Merged with the synced config",
 	"账号和密钥已加密，在「设置 › 同步」输入同步密码后才会同步过来": "Accounts and keys are encrypted. Enter the sync password under Settings › Sync to get them here",

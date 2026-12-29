@@ -105,9 +105,10 @@ type googleDrive struct {
 	mu      sync.Mutex // the rest, asked for from more than one goroutine
 	access  string
 	expires time.Time
-	file    string // its ID, "" until found
-	sum     string // of data, as Google has it
-	data    []byte // as last read or written
+	file    string    // its ID, "" until found
+	listed  time.Time // when it was last seen to be the only one
+	sum     string    // of data, as Google has it
+	data    []byte    // as last read or written
 }
 
 // errorOf is Google's error in an answer.
@@ -226,10 +227,37 @@ func (g *googleDrive) list() ([]driveFile, error) {
 	return out.Files, json.Unmarshal(body, &out)
 }
 
+// look is list, but for the file known alone while it was not long ago the
+// only one: that costs a twentieth of a list.
+func (g *googleDrive) look() ([]driveFile, error) {
+	if g.file != "" && time.Since(g.listed) < googleList {
+		body, status, err := g.call("GET", g.api.drive+"/files/"+url.PathEscape(g.file)+"?fields=id,md5Checksum,trashed", "", nil)
+		if err == nil {
+			var f struct {
+				driveFile
+				Trashed bool
+			}
+			if err := json.Unmarshal(body, &f); err != nil {
+				return nil, err
+			}
+			if !f.Trashed {
+				return []driveFile{f.driveFile}, nil
+			}
+		} else if status != http.StatusNotFound {
+			return nil, err
+		}
+	}
+	files, err := g.list()
+	if g.listed = (time.Time{}); err == nil && len(files) == 1 {
+		g.listed = time.Now()
+	}
+	return files, err
+}
+
 func (g *googleDrive) rev() (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	files, err := g.list()
+	files, err := g.look()
 	if err != nil || len(files) == 0 {
 		return "", err
 	}
@@ -250,7 +278,7 @@ func (g *googleDrive) get(f driveFile) ([]byte, error) {
 func (g *googleDrive) read() (data []byte, rev string, err error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	files, err := g.list()
+	files, err := g.look()
 	if err != nil {
 		return nil, "", err
 	}

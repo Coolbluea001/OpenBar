@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -329,5 +330,153 @@ func TestNextID(t *testing.T) {
 			t.Fatalf("%d after %d", id, last)
 		}
 		last = id
+	}
+}
+
+// The indicators on the charts are the same on every machine, each keeping
+// its own market: what both had when they met stays, then the later change is
+// both's. A tab opened on one is that one's, wherever it stands.
+func TestSyncChartIndicators(t *testing.T) {
+	noSyncDelay(t)
+	kinds := func(c *cell) string {
+		var out []string
+		for _, ind := range c.indicators {
+			out = append(out, ind.Kind)
+		}
+		return strings.Join(out, " ")
+	}
+	add := func(a *application, kind string) {
+		k, _ := kindOf(kind)
+		a.addIndicator(k)
+		a.indDialog, a.indEditing, a.indList = false, false, false
+		a.save()
+	}
+	dir := t.TempDir()
+	a, b := syncMachine(t, ""), syncMachine(t, "")
+	add(a, "ema")
+	add(a, "vwap")
+	add(b, "ema")
+	add(b, "rsi")
+	b.activeCell().symbol = "ETHUSDT"
+	a.chooseSyncDir(dir)
+	b.chooseSyncDir(dir)
+	a.pullSync()
+	if x, y := kinds(a.cells[0]), kinds(b.cells[0]); x != "ema vwap rsi" || x != y || a.cells[0].symbol != "BTCUSDT" || b.cells[0].symbol != "ETHUSDT" {
+		t.Fatalf("met: %q of %s, %q of %s", x, a.cells[0].symbol, y, b.cells[0].symbol)
+	}
+	ids := map[int64]bool{}
+	for _, ind := range a.cells[0].indicators {
+		ids[ind.ID] = true
+	}
+	if len(ids) != 3 {
+		t.Fatalf("IDs %v", ids)
+	}
+
+	a.indicators = nil
+	a.save()
+	b.pullSync()
+	if got := kinds(b.cells[0]); got != "" {
+		t.Fatalf("taken off there, here still %q", got)
+	}
+
+	add(a, "vwap")
+	b.pullSync()
+	first := b.cells[0]
+	for m, kind := range map[*application]string{a: "ema", b: "rsi"} {
+		m.addTab(tabSettings{Charts: []chartSettings{{Symbol: "SOLUSDT", Interval: "1h"}}})
+		add(m, kind)
+	}
+	b.moveTab(1, 0)
+	a.pullSync()
+	b.pullSync()
+	if x, y, z := kinds(a.activeCell()), kinds(first), kinds(b.activeCell()); x != "ema" || y != "vwap" || z != "rsi" {
+		t.Fatalf("each with a tab of its own: %q; %q and %q", x, y, z)
+	}
+}
+
+// Two machines that synced before the charts' indicators did keep what each
+// has on its chart, whichever is updated first.
+func TestSyncChartIndicatorsAfterUpdate(t *testing.T) {
+	noSyncDelay(t)
+	dir := t.TempDir()
+	a, b := syncMachine(t, dir), syncMachine(t, dir)
+	b.pullSync()
+	a.pullSync()
+	forget := func(items map[string]syncItem) {
+		maps.DeleteFunc(items, func(key string, _ syncItem) bool { return strings.HasPrefix(key, chartPrefix) })
+	}
+	for i, m := range []*application{a, b} {
+		st := m.lastSync()
+		forget(st.Items)
+		maps.DeleteFunc(st.Held, func(key, _ string) bool { return strings.HasPrefix(key, chartPrefix) })
+		m.indicators = []indicator{newIndicatorOf(t, []string{"ema", "rsi"}[i])}
+	}
+	a.save()
+	b.pullSync()
+	a.pullSync()
+	for _, m := range []*application{a, b} {
+		if inds := m.cells[0].indicators; len(inds) != 2 || inds[0].Kind != "ema" || inds[1].Kind != "rsi" || inds[0].ID == inds[1].ID {
+			t.Fatalf("after the update: %+v", inds)
+		}
+	}
+	held, _ := os.ReadFile(filepath.Join(dir, syncFile))
+	b.pullSync()
+	a.pullSync()
+	if now, _ := os.ReadFile(filepath.Join(dir, syncFile)); string(now) != string(held) {
+		t.Fatal("they go on writing to each other")
+	}
+}
+
+func newIndicatorOf(t *testing.T, kind string) indicator {
+	t.Helper()
+	inds := fixIndicators([]indicator{{ID: 1, Kind: kind}})
+	if len(inds) != 1 {
+		t.Fatalf("no %s", kind)
+	}
+	return inds[0]
+}
+
+// A chart trading by itself keeps its indicators, and one whose strategy
+// picked to trade would become another; the signals' webhook is switched on
+// by machine.
+func TestSyncChartsLeaveTradingAlone(t *testing.T) {
+	a := syncMachine(t, "")
+	var strategies []string
+	for i := range indKinds {
+		if strategyKindUsable(&indKinds[i]) {
+			strategies = append(strategies, indKinds[i].key)
+		}
+	}
+	k, _ := kindOf(strategies[0])
+	a.addIndicator(k)
+	c := a.activeCell()
+	id := c.indicators[0].ID
+	put := func(inds ...indicator) {
+		data, _ := json.Marshal(inds)
+		a.applyCharts(map[string]syncItem{chartKey(1, 0): {V: data, T: 1}})
+	}
+	a.set.AutoTrade.IndID = id
+	put(indicator{ID: id, Kind: strategies[1]})
+	if c.indicators[0].Kind != strategies[0] {
+		t.Fatalf("the strategy picked became %s", c.indicators[0].Kind)
+	}
+	a.autoTrade = autoTradeRuntime{Key: "run", IndID: id, Symbol: c.symbol, Interval: c.interval, On: true}
+	put()
+	if len(c.indicators) != 1 {
+		t.Fatal("the strategy trading was taken off")
+	}
+	a.autoTrade, a.set.AutoTrade.IndID = autoTradeRuntime{}, 0
+	put()
+	if len(c.indicators) != 0 {
+		t.Fatal("stopped, it stayed")
+	}
+
+	a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook = true, "https://example.com/hook"
+	items, _ := a.secretsNow()
+	if auto := string(items["secret/set/auto"]); !strings.Contains(auto, "example.com") || strings.Contains(auto, `"SignalHook":true`) {
+		t.Fatalf("sent %s", auto)
+	}
+	if err := a.applySecrets(map[string][]byte{"secret/set/auto": []byte(`{"AutoTrade":{"SignalWebhook":"https://example.com/new"}}`)}); err != nil || !a.set.AutoTrade.SignalHook || a.set.AutoTrade.SignalWebhook != "https://example.com/new" {
+		t.Fatalf("took %+v, %v", a.set.AutoTrade, err)
 	}
 }
