@@ -392,6 +392,17 @@ func fillPieces(p *ui.Painter, x, top, bottom func(int) float32, i0, i1 int, c m
 	flush()
 }
 
+// candleBorder is how wide box's border is drawn: as its wick, stroke, but
+// thinner where that would fill a small one, as white and black candles differ
+// by their insides alone. A doji is a line, with no inside.
+func candleBorder(box ui.Rect, stroke, px float32) float32 {
+	if box.H <= stroke {
+		return stroke
+	}
+	room := math.Round(float64(min(box.W, box.H)/px)) - 1 // a pixel left inside
+	return max(min(stroke, float32(math.Floor(room/2))*px), px)
+}
+
 // outline draws r's edges w DIPs wide, inside it.
 func outline(p *ui.Painter, r ui.Rect, w float32, c mygostyle.Color) {
 	if r.W <= 2*w || r.H <= 2*w {
@@ -1321,7 +1332,7 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 				p.Fill(box, body, 0)
 			}
 			if edged {
-				outline(p, box, stroke, edge)
+				outline(p, box, candleBorder(box, stroke, px), edge)
 			}
 			i = j + 1
 		}
@@ -1368,7 +1379,7 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 				p.Fill(box, body, 0)
 			}
 			if st.Borders {
-				outline(p, box, stroke, edge)
+				outline(p, box, candleBorder(box, stroke, px), edge)
 			}
 		}
 	case "bars":

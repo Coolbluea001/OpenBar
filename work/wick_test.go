@@ -187,3 +187,35 @@ func TestCandleBorderMatchesWickWidth(t *testing.T) {
 		})
 	}
 }
+
+// Zoomed out till its border would fill it, a white candle keeps a white
+// inside: black, it would read as one that fell.
+func TestSmallWhiteCandlesStayHollow(t *testing.T) {
+	for _, spacing := range []float32{2, 2.5, 3, 3.5} {
+		a := testApp()
+		a.set.Chart.mono(false)
+		a.set.Chart.Volume, a.set.Chart.LastPrice = false, "none"
+		a.bars = make([]market.Bar, 400)
+		for i := range a.bars {
+			a.bars[i] = market.Bar{T: int64(i) * 3600000, O: 100, H: 110, L: 98, C: 108, V: 1}
+		}
+		a.view.spacing = spacing
+		tt := newTester(a, false)
+		tt.SetScale(3)
+		tt.Frame()
+		img, r := tt.Image(), a.chartEl.Bounds()
+		y := int((r.Y + a.shown.y(104, a.axis)) * 3)
+		edge, run := paletteFor(false).text, 0
+		for x := int((r.X + 100) * 3); x < int((r.X+a.plotW-100)*3); x++ {
+			if c := img.RGBAAt(x, y); c.R != edge.R || c.G != edge.G || c.B != edge.B {
+				run = 0
+				continue
+			}
+			if run++; run > 3 {
+				t.Errorf("spacing %v: a white candle is filled with its border", spacing)
+				break
+			}
+		}
+		tt.Close()
+	}
+}
