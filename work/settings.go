@@ -287,7 +287,8 @@ type chartSettings struct {
 	// which taking the last one off switches back.
 	IndCollapsed   bool `json:",omitempty"`
 	CompareAutoPct bool `json:",omitempty"`
-	// Spacing is the zoom, how many DIPs a bar takes; 0 for the default.
+	// Spacing is the zoom, how many DIPs a bar takes; 0 for the default. It is
+	// this machine's own: see tabItem.
 	Spacing float32 `json:",omitempty"`
 }
 

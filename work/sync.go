@@ -159,12 +159,14 @@ type shownChart struct {
 	Active int
 }
 
-// tabItem is t as its item has it: the charts its layout shows.
+// tabItem is t as its item has it: the charts its layout shows, without
+// their zoom, which fits this machine's screen.
 func tabItem(t tabSettings) tabSettings {
 	t.ID, t.Active = 0, 0
 	t.Charts = slices.Clone(t.Charts[:min(len(t.Charts), layoutCells(t.Layout))])
 	for i := range t.Charts {
 		t.Charts[i].Indicators = append([]indicator{}, t.Charts[i].Indicators...)
+		t.Charts[i].Spacing = 0
 	}
 	return t
 }
@@ -1155,7 +1157,7 @@ func (a *application) applySynced(items map[string]syncItem) error {
 
 // applyTabs makes the tabs those of items, and reports whether they are to
 // wait instead: see keepsCharts. Charts that stay on their market keep their
-// bars and their view.
+// bars and their view, the others their zoom.
 func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 	next := tabsIn(items)
 	if len(next) == 0 {
@@ -1189,6 +1191,7 @@ func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 				continue
 			}
 			c := t.cells[j]
+			fresh.view.spacing = c.view.spacing
 			moved := c.symbol != cs.Symbol || c.interval != cs.Interval
 			if !moved && sameJSON(c.saved(), fresh.saved()) {
 				continue
@@ -1216,6 +1219,9 @@ func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 				a.park()
 				a.bars = nil // loaded again when it shows
 			})
+		}
+		for j := range ts.Charts {
+			ts.Charts[j].Spacing = t.cells[j].saved().Spacing
 		}
 		ts.Active = min(t.Active, len(ts.Charts)-1)
 		t.tabSettings = ts
