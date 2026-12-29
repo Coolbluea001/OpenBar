@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"sort"
 	"strings"
@@ -289,12 +290,48 @@ func (a *application) clockLabel(now time.Time) string {
 	return clockSecondsText(now, st.Clock12) + " " + zoneLabel(st.loc(), now)
 }
 
-// clockButton is text, the time now in the chart's zone, every second. A
-// click picks another zone.
+// replayClock is the time the active chart's replay has got to, as its
+// newest bar closes, and whether it is in one.
+func (a *application) replayClock() (time.Time, bool) {
+	c := a.activeCell()
+	if !c.replay.active {
+		return time.Time{}, false
+	}
+	lead := cmp.Or(c.replay.lead, c)
+	r := &lead.replay
+	if r.pending != nil {
+		return time.UnixMilli(r.pending.at), true
+	}
+	if r.cut >= len(r.full) {
+		return time.Time{}, false
+	}
+	var at int64
+	a.on(lead, func() { at = a.replayEndAt() })
+	open, step := r.full[r.cut].T, lead.interval
+	if r.subbed() {
+		open, step = r.sub[r.subCut].T, r.step
+	}
+	// Not the next bar's open, which past a weekend is days on. A month's
+	// bar is 28 days at least.
+	if iv, ok := intervalOf(step); ok && iv.ms < 28*dayMs {
+		at = min(at, open+iv.ms)
+	}
+	return time.UnixMilli(at), true
+}
+
+// clockButton is text, the time now in the chart's zone, every second, or in
+// a replay the time that has got to, in the accent colour. A click picks
+// another zone.
 func (a *application) clockButton(t *ui.Theme, k palette, zone *ui.Signal[string], width *ui.Memo[float32]) {
 	c := ui.Current()
 	open := ui.NewSignal(a.zoneMenu)
-	b := ui.ButtonBase().Key("clock").Label(lang.T("时区")).Tooltip(func() string { return lang.F("时区：%s", lang.T(labelOf(timeZones, zone.Get()))) }).Style(mygostyle.Width(width), mygostyle.Height(22), mygostyle.NoShrink(true), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.Hover(mygostyle.Background(k.hover)))
+	b := ui.ButtonBase().Key("clock").Label(lang.T("时区")).Tooltip(func() string {
+		tip := lang.F("时区：%s", lang.T(labelOf(timeZones, zone.Get())))
+		if at, ok := a.replayClock(); ok {
+			tip = lang.F("回放时间：%s", at.In(a.set.Chart.loc()).Format("2006-01-02 15:04")) + "\n" + tip
+		}
+		return tip
+	}).Style(mygostyle.Width(width), mygostyle.Height(22), mygostyle.NoShrink(true), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.Hover(mygostyle.Background(k.hover)))
 	b.Style(mygostyle.Dynamic(func() mygostyle.Attr {
 		if open.Get() {
 			return mygostyle.Background(k.chosen)
@@ -303,14 +340,18 @@ func (a *application) clockButton(t *ui.Theme, k palette, zone *ui.Signal[string
 	}))
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
 		now := p.Now()
-		layout := p.ShapeText(a.clockLabel(now), clockStyle, 0)
-		ink := t.TextMuted
+		shown, ink := now, t.TextMuted
+		if at, ok := a.replayClock(); ok {
+			shown, ink = at, k.accent
+		}
+		layout := p.ShapeText(a.clockLabel(shown), clockStyle, 0)
 		if p.Hovered() || open.Peek() {
 			ink = t.Text
 		}
 		p.Text(layout, r.X+(r.W-layout.Width)/2, r.Y+(r.H-layout.Height)/2, ink)
 		p.RepaintAfter(now.Truncate(time.Second).Add(time.Second).Sub(now))
 	})
+	a.clockEl = b
 	ui.Watch(open.Get, func(v, _ bool) { a.zoneMenu = v; b.Repaint() })
 	b.OnClick(func() { open.Set(!open.Peek()) })
 	ui.Popover(b, open, func(panel ui.Element) {

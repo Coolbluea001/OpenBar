@@ -1340,6 +1340,7 @@ var es = map[string]string{
 	"文字位置":                    "Posición del texto",
 	"新建指标":                    "Nuevo indicador",
 	"时区：%s":                   "Zona horaria: %s",
+	"回放时间：%s":                 "Hora de la repetición: %s",
 	"显示分型":                    "Mostrar fractales",
 	"显示线段":                    "Mostrar segmentos",
 	"最近180天":                  "Últimos 180 días",

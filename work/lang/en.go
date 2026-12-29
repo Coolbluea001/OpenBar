@@ -1646,7 +1646,8 @@ var en = map[string]string{
 	"日期":                      "Date",
 	"%s时间，如 2026-12-02 09:30": "%s time, as 2026-12-02 09:30",
 	"日期要写成 2026-12-02，或带上时间 2026-12-02 09:30": "Write the date as 2026-12-02, or with a time as 2026-12-02 09:30",
-	"时区：%s": "Time zone: %s",
+	"时区：%s":   "Time zone: %s",
+	"回放时间：%s": "Replay time: %s",
 
 	// Wave 4: the new drawing tools, the measure, the column's switches,
 	// the object tree and the bar replay.
