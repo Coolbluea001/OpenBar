@@ -151,10 +151,14 @@ func newCell(cs chartSettings, st style) *cell {
 		})
 	}
 	zoom := cmp.Or(cs.Spacing, defaultView().spacing)
+	offset := float32(st.RightBars)
+	if cs.Offset != nil {
+		offset = *cs.Offset
+	}
 	return &cell{
 		symbol: cs.Symbol, interval: cs.Interval, indicators: cs.Indicators, compares: compares,
 		indCollapsed: cs.IndCollapsed, compareAutoPct: cs.CompareAutoPct,
-		view: view{spacing: zoom, offset: float32(st.RightBars)}, awayZoom: zoom,
+		view: view{spacing: zoom, offset: offset}, awayZoom: zoom,
 		scaleMode: st.Scale, homeShown: float32(st.RightBars),
 		series: map[int64]*series{}, paneViews: map[int64]*paneView{}, textBox: map[int64]ui.Rect{},
 	}
@@ -179,8 +183,16 @@ func (c *cell) saved() chartSettings {
 	if spacing == defaultView().spacing {
 		spacing = 0
 	}
+	// The room right of the newest bar is kept with the zoom, so closing and
+	// reopening restores it; a view of the past, and 分时, whose room is what
+	// its session has left to trade, open at the settings' margin instead.
+	var offset *float32
+	if c.interval != intradayKey && c.view.offset >= 0 {
+		o := c.view.offset
+		offset = &o
+	}
 	return chartSettings{Symbol: c.symbol, Interval: c.interval, Indicators: c.indicators, Compares: compares,
-		IndCollapsed: c.indCollapsed, CompareAutoPct: c.compareAutoPct, Spacing: spacing}
+		IndCollapsed: c.indCollapsed, CompareAutoPct: c.compareAutoPct, Spacing: spacing, Offset: offset}
 }
 
 // on runs fn with c as the cell, as for building, drawing or handling it.

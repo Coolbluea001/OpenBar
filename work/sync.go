@@ -166,7 +166,7 @@ func tabItem(t tabSettings) tabSettings {
 	t.Charts = slices.Clone(t.Charts[:min(len(t.Charts), layoutCells(t.Layout))])
 	for i := range t.Charts {
 		t.Charts[i].Indicators = append([]indicator{}, t.Charts[i].Indicators...)
-		t.Charts[i].Spacing = 0
+		t.Charts[i].Spacing, t.Charts[i].Offset = 0, nil
 	}
 	return t
 }
@@ -1186,8 +1186,9 @@ func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 		shown := min(len(t.cells), layoutCells(t.Layout))
 		for j, cs := range ts.Charts {
 			if j < len(t.cells) {
-				cs.Spacing = t.cells[j].saved().Spacing
-				ts.Charts[j].Spacing = cs.Spacing
+				kept := t.cells[j].saved()
+				cs.Spacing, cs.Offset = kept.Spacing, kept.Offset
+				ts.Charts[j].Spacing, ts.Charts[j].Offset = cs.Spacing, cs.Offset
 			}
 			fresh := newCell(cloneChart(cs), a.set.Chart)
 			if j >= len(t.cells) {

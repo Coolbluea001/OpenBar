@@ -290,6 +290,11 @@ type chartSettings struct {
 	// Spacing is the zoom, how many DIPs a bar takes; 0 for the default. It is
 	// this machine's own: see tabItem.
 	Spacing float32 `json:",omitempty"`
+	// Offset is the room right of the newest bar, in bars, as the chart was
+	// left; nil for the settings' own margin (Chart.RightBars), which is not
+	// the same as 0, the newest bar at the right edge. Like Spacing it is
+	// this machine's own: see tabItem.
+	Offset *float32 `json:",omitempty"`
 }
 
 // tabSettings are a tab of the chart area: a layout with its charts, the
@@ -521,6 +526,9 @@ func (cs *chartSettings) fix() {
 	cs.Compares = fixCompares(cs.Compares, cs.Symbol)
 	if cs.Spacing != 0 {
 		cs.Spacing = min(max(cs.Spacing, minSpacing), fpMaxSpacing)
+	}
+	if cs.Offset != nil && *cs.Offset < 0 {
+		cs.Offset = nil // a view of the past opens at the newest bar
 	}
 }
 

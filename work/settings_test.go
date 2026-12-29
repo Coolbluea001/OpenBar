@@ -339,6 +339,37 @@ func TestRightMarginStaysForTheNextMarket(t *testing.T) {
 	}
 }
 
+// The room right of the newest bar is kept with the zoom, so closing and
+// reopening restores it; a view of the past and 分时 open at the settings'
+// margin, and a chart never dragged there does too.
+func TestRightMarginKeptAcrossRestart(t *testing.T) {
+	a := testApp()
+	a.view.offset = 20
+	saved := a.cell.saved()
+	if saved.Offset == nil || *saved.Offset != 20 {
+		t.Fatalf("saved offset %v, want 20", saved.Offset)
+	}
+	if c := newCell(saved, a.set.Chart); c.view.offset != 20 {
+		t.Fatalf("reopened at offset %v, want 20", c.view.offset)
+	}
+	// 0 is the newest bar at the right edge, not the settings' margin.
+	a.view.offset = 0
+	if c := newCell(a.cell.saved(), a.set.Chart); c.view.offset != 0 {
+		t.Fatalf("reopened at offset %v, want 0", c.view.offset)
+	}
+	a.view.offset = -50
+	if saved := a.cell.saved(); saved.Offset != nil {
+		t.Fatalf("a view of the past saved offset %v", *saved.Offset)
+	}
+	if c := newCell(a.cell.saved(), a.set.Chart); c.view.offset != float32(a.set.Chart.RightBars) {
+		t.Fatalf("reopened at offset %v, want the margin %v", c.view.offset, a.set.Chart.RightBars)
+	}
+	a.interval, a.view.offset = intradayKey, 700
+	if saved := a.cell.saved(); saved.Offset != nil {
+		t.Fatalf("分时 saved offset %v", *saved.Offset)
+	}
+}
+
 // A blank tab opens its first market at the settings' margin.
 func TestBlankTabOpensAtTheMargin(t *testing.T) {
 	a := testApp()
