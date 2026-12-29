@@ -75,6 +75,7 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 | **Dhaka Stock Exchange (Bangladesh)** | `DSEBD:GP`, `DSEBD:BEXIMCO`, `DSEBD:DSEX`, `DSEBD:DS30` | [DSE Intelligence](https://stockchartbd.com/developers.php) public API, from dsebd.org | 408 shares and funds and the DSEX, DS30, DSES and CDSET indices in BDT; daily, weekly and monthly bars only, since August 2024, which can be hours or a day behind the exchange |
 | **Exness CFDs** | `EXNESS:XAUUSD`, `EXNESS:EURUSD`, `EXNESS:BTCUSD` | Your Exness account through the Exness Trader API 1.0.2 | Candles from 1 second (`S1`/`S5`/`S15`) up; live bid ticks over a signed WebSocket; set up the account in the Exchange API dialog |
 | **MetaTrader 5** | `MT5:EURUSD`, `MT5:US30.cash`, `MT5:#AAPL` | Your broker, through the MT5 terminal on the same Windows PC | Every symbol the broker has, with MT5's own candles and live bid; [needs a small bridge program](#metatrader-5) |
+| **Local history** | `HIST:NQ`, `HIST:EURUSD` | [Minute files of your own](#local-history), on this computer | Charts and replays as far back as your files go; every longer bar is made of the minutes. Not live |
 
 <details>
 <summary>Expand data source notes, proxy handling, and local storage paths</summary>
@@ -220,6 +221,24 @@ OpenBar reads your broker's markets from the MT5 terminal on the same Windows PC
 4. In OpenBar, press `Ctrl+K`, set **Exchange** to **MT5**, and pick a market.
 
 If candles are hours off from MT5's, set the broker's server time with `--server-tz`; see the [bridge's guide](tools/mt5_bridge/README.md).
+
+### Local history
+
+To replay further back than the free sources go, put minutes you have in a `history` folder beside `settings.json` (its place is under [local storage paths](#supported-markets--data-feeds)), a folder for each market and a file for each month (UTC):
+
+```
+history/NQ/2026-10.csv
+history/NQ/2026-11.csv.gz
+history/NQ/2026-12.part.csv
+```
+
+A line is a minute: when it opened (Unix ms), open, high, low, close, volume, oldest first and with no header. Minutes nothing traded in may be left out. Files may be gzipped, and a month still running may be named `.part`; the whole month's file goes before it.
+
+```
+1793629800000,25811.25,25816.5,25809,25814.75,412
+```
+
+Search `NQ` or `HIST` and pick `HIST:NQ`. Days run from 18:00 in New York, as the CME's do, for every market in the folder. OpenBar only reads these files; make sure your source lets you use its data this way.
 
 ### Build from Source
 
