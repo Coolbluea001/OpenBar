@@ -149,6 +149,37 @@ func (a *application) deck() *watchDeck {
 	return &a.set.WatchDecks[i]
 }
 
+// tabDeck is d, the list a tab shows, as s has it: the one shown for a tab from
+// before each had its own, and the one by market for a list no longer there.
+func (s *settings) tabDeck(d *string) *string {
+	name := s.ActiveDeck
+	if d != nil {
+		name = *d
+	}
+	if !slices.ContainsFunc(s.WatchDecks, func(w watchDeck) bool { return w.Name == name }) {
+		name = ""
+	}
+	return &name
+}
+
+// fixTabDecks has every tab, and every window for when it is a tab again, show
+// a list there is, the one that was called was by its name now.
+func (a *application) fixTabDecks(was, now string) {
+	fix := func(d *string) *string {
+		if d != nil && *d == was {
+			d = &now
+		}
+		return a.set.tabDeck(d)
+	}
+	for i, t := range a.tabs {
+		t.Deck = fix(t.Deck)
+		a.set.Tabs[i].Deck = t.Deck
+	}
+	for _, w := range a.windows[1:] {
+		w.away.Deck = fix(w.away.Deck)
+	}
+}
+
 // watchedSymbols are the markets of the watchlist shown, each once: those
 // whose quotes and day's opens come.
 func (a *application) watchedSymbols() []string {
@@ -541,6 +572,7 @@ func (a *application) deleteDeck(name string) {
 	if a.set.ActiveDeck == name {
 		a.set.ActiveDeck = ""
 	}
+	a.fixTabDecks(name, "")
 	a.save()
 	a.watchQuotes()
 }
@@ -568,10 +600,11 @@ func (a *application) deleteGroup(name string) {
 	a.save()
 }
 
-// A naming is a name being typed in the bar over the watchlist: what for,
-// a key of namings, and the name it replaces.
+// A naming is a name being typed in the bar over the watchlist, or under the
+// tab it is for: what for, a key of namings, and the name it replaces.
 type naming struct {
 	what, old, text string
+	tab             *tab
 }
 
 // namings are what a name is typed for, with the words asking for it.
@@ -580,6 +613,7 @@ var namings = map[string]string{
 	"deck-rename":  "列表的新名称",
 	"group":        "新分区的名称",
 	"group-rename": "分区的新名称",
+	"tab":          "标签名称，留空显示品种",
 }
 
 func (a *application) startNaming(what, old string) {
@@ -587,13 +621,17 @@ func (a *application) startNaming(what, old string) {
 	a.publishUI()
 }
 
-// commitName does what the name was typed for; an empty one does nothing.
-// A name the list has already gets a number after it.
+// commitName does what the name was typed for; an empty one takes a tab's off,
+// and does nothing else. A name the list has already gets a number after it.
 func (a *application) commitName() {
 	n := a.naming
 	a.naming = naming{}
 	defer a.publishUI()
 	name := strings.TrimSpace(n.text)
+	if n.tab != nil {
+		a.nameTab(n.tab, name)
+		return
+	}
 	if name == "" || name == n.old {
 		return
 	}
@@ -610,6 +648,7 @@ func (a *application) commitName() {
 		d.Name = uniqueName(name, a.deckNames())
 		a.renameAlertList(n.old, d.Name)
 		a.set.ActiveDeck = d.Name
+		a.fixTabDecks(n.old, d.Name)
 	case "group":
 		d.Groups = append(cloneGroups(d.Groups), watchGroup{Name: uniqueName(name, a.groupNames())})
 	case "group-rename":
@@ -886,26 +925,36 @@ func (a *application) watchBar(t *ui.Theme, k palette) {
 			barButton("watch-fold", lang.T("折叠自选列表"), lang.T("折叠自选列表"), fold).OnClick(func() { a.foldWatch(true) })
 		}
 	})
-	edit := modelValue(a, func() [2]string { return [2]string{a.naming.what, a.naming.old} })
-	ui.DynamicOn(edit.Get, func(target [2]string) {
-		if target[0] == "" {
-			return
+	edit := modelValue(a, func() [2]string {
+		if a.naming.tab != nil { // asked under the tab
+			return [2]string{}
 		}
-		cancel := func() { a.naming = naming{}; a.publishUI() }
-		ui.Row().Key("naming").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(4, 12, 2, 12), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
-			ask := lang.T(namings[a.naming.what])
-
-			textValue := ui.NewSignal(a.naming.text)
-			in := ui.TextInput(textValue).OnChange(func() { a.naming.text = textValue.Peek() }).Placeholder(ask)
-			in.Key("naming-"+a.naming.what).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(30), mygostyle.FontSize(13), mygostyle.Background(k.field)).Label(ask)
-			in.AutoFocus()
-			ui.Button(lang.T("确定")).OnClick(a.commitName)
-			in.OnSubmit(a.commitName)
-			ui.Button(lang.T("取消")).OnClick(cancel)
-		})
-
-		ui.Shortcut(0, ui.KeyEscape, cancel)
+		return [2]string{a.naming.what, a.naming.old}
 	})
+	ui.DynamicOn(edit.Get, func(target [2]string) {
+		if target[0] != "" {
+			a.namingRow(k)
+		}
+	})
+}
+
+// namingRow takes the name being typed: Enter or 确定 keeps it, Escape or 取消
+// does not.
+func (a *application) namingRow(k palette) {
+	cancel := func() { a.naming = naming{}; a.publishUI() }
+	ui.Row().Key("naming").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(4, 12, 2, 12), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
+		ask := lang.T(namings[a.naming.what])
+
+		textValue := ui.NewSignal(a.naming.text)
+		in := ui.TextInput(textValue).OnChange(func() { a.naming.text = textValue.Peek() }).Placeholder(ask)
+		in.Key("naming-"+a.naming.what).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(30), mygostyle.FontSize(13), mygostyle.Background(k.field)).Label(ask)
+		in.AutoFocus()
+		ui.Button(lang.T("确定")).OnClick(a.commitName)
+		in.OnSubmit(a.commitName)
+		ui.Button(lang.T("取消")).OnClick(cancel)
+	})
+
+	ui.Shortcut(0, ui.KeyEscape, cancel)
 }
 
 // deckMenu switches the list shown and makes, copies, renames and deletes

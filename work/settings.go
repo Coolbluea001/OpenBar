@@ -72,7 +72,8 @@ type settings struct {
 	Folded   []string `json:",omitempty"`
 	// Flags are the colored flags on the watchlist's markets, by market:
 	// a key of flagColors. WatchDecks are the watchlists of the user's own
-	// sections, ActiveDeck the one shown, "" for Watch by market.
+	// sections, ActiveDeck the one shown, "" for Watch by market. It is the
+	// tab shown's: see tabSettings.Deck.
 	Flags      map[string]string `json:",omitempty"`
 	WatchDecks []watchDeck       `json:",omitempty"`
 	ActiveDeck string            `json:",omitempty"`
@@ -310,6 +311,14 @@ type tabSettings struct {
 	Active int
 	Sync   syncSettings
 	Splits [][]float64 `json:",omitempty"`
+	// Name is what the user calls the tab, nil if never named and "" for its
+	// name taken off again: a machine of before the names syncs none, which
+	// leaves the one here.
+	Name *string `json:",omitempty"`
+	// Deck is the watchlist the tab shows, "" for the one by market and nil in
+	// a file from before each tab had its own. It is this machine's own: see
+	// tabItem.
+	Deck *string `json:",omitempty"`
 }
 
 // savedSettings are what the file holds: the settings, and the active

@@ -200,15 +200,21 @@ func (a *application) desktopShell(sk skin, chart func(), watchCol *ui.Signal[fl
 		symbol, interval string
 	}
 	shown := modelValue(a, func() marketSelection { cl := a.activeCell(); return marketSelection{cl, cl.symbol, cl.interval} })
-	tabCount := modelValue(a, func() int { return len(a.tabs) })
+	tabs := modelValue(a, func() string {
+		var all strings.Builder
+		for i, tb := range a.tabs {
+			all.WriteString(tb.named() + "\x00" + a.tabSymbol(i) + "\x00")
+		}
+		return all.String()
+	})
 	region(func(t *ui.Theme, k palette) {
 		type strip struct {
-			count, tab int
-			market     string
-			bar        ui.TitleBar
+			tabs string // their names and markets
+			tab  int
+			bar  ui.TitleBar
 		}
 		ui.DynamicOn(func() strip {
-			return strip{tabCount.Get(), layoutState.Get().tab, shown.Get().symbol, c.TitleBar().Get()}
+			return strip{tabs.Get(), layoutState.Get().tab, c.TitleBar().Get()}
 		}, func(state strip) { a.tabBar(t, k, state.bar) })
 	})
 	region(func(t *ui.Theme, k palette) {
