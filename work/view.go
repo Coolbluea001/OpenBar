@@ -332,6 +332,7 @@ func (a *application) dialogs(sk skin) {
 		{func() bool { return a.news.Open }, a.newsDialog},
 		{func() bool { return a.cal.Open }, a.calendarDialog},
 		{func() bool { return a.trading.Open }, a.tradingDialog},
+		{func() bool { return a.syncer.asks }, a.syncPickDialog},
 		{func() bool { return a.realTrade.Pending != nil || a.realTrade.Editing != nil || a.realTrade.ReportOpen }, a.realTradingDialog},
 	}
 	for _, dialog := range list {

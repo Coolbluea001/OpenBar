@@ -645,8 +645,10 @@ func TestSyncFolder(t *testing.T) {
 	b.indDir, b.file = t.TempDir(), filepath.Join(t.TempDir(), "settings.json")
 	b.spawn = func(f func()) { f() }
 	b.syncer.pickDir = func() (string, error) { return dir, nil }
+	b.set.Watch = []string{"DOGEUSDT"}
 	tb := syncPageOf(t, b)
 	click(t, tb, "选择同步文件夹")
+	click(t, tb, "用已同步的")
 	if b.set.SyncDir != dir || !slices.Equal(b.set.Watch, a.set.Watch) || loadSettings(b.file).SyncDir != dir || b.dialog {
 		t.Fatalf("took %v through %q", b.set.Watch, b.set.SyncDir)
 	}

@@ -29,9 +29,17 @@ func syncMachine(t *testing.T, dir string) *application {
 	a.spawn = spawnSync
 	a.set.Watch = nil
 	if dir != "" {
-		a.chooseSyncDir(dir)
+		share(a, dir)
 	}
 	return a
+}
+
+// share syncs a through dir, with the setup there where it is asked.
+func share(a *application, dir string) {
+	a.chooseSyncDir(dir)
+	if a.syncer.asks {
+		a.pickSync(pickTheirs)
+	}
 }
 
 // spawnSync runs the sync's work at once and nothing else's: a feed followed
@@ -67,7 +75,7 @@ func TestSyncMergesChangesMadeApart(t *testing.T) {
 	a.set.Watch = []string{"BTCUSDT", "ETHUSDT"}
 	a.set.WatchDecks = []watchDeck{{Name: "A/B", Groups: []watchGroup{{Name: "主力", Symbols: []string{"BTCUSDT"}}}}}
 	a.set.Drawings = map[string][]drawing{"BTCUSDT": {lineAt(a.newID(), 1), lineAt(a.newID(), 2)}}
-	a.chooseSyncDir(dir)
+	share(a, dir)
 	b := syncMachine(t, dir)
 	b.cells[0].symbol = "SOLUSDT"
 	if got := linePrices(b, "BTCUSDT"); !slices.Equal(got, []float64{1, 2}) {
@@ -160,8 +168,8 @@ func TestSyncJoinTakesTheFolders(t *testing.T) {
 	}
 	a, b := own("AAAUSDT", 10), own("BBBUSDT", 20)
 	b.addTab(tabSettings{Charts: []chartSettings{{Symbol: "CCCUSDT", Interval: "1h"}}})
-	a.chooseSyncDir(dir)
-	b.chooseSyncDir(dir)
+	share(a, dir)
+	share(b, dir)
 	a.pullSync()
 	for name, m := range map[string]*application{"a": a, "b": b} {
 		if got := linePrices(m, "BTCUSDT"); !slices.Equal(got, []float64{10}) || len(m.set.Alerts) != 1 || m.set.Alerts[0].Price != 10 ||
@@ -246,7 +254,7 @@ func TestSyncScripts(t *testing.T) {
 	a := syncMachine(t, "")
 	write(t, filepath.Join(a.indDir, "One.pine"), src)
 	write(t, filepath.Join(a.indDir, "Two.pine"), src)
-	a.chooseSyncDir(dir)
+	share(a, dir)
 	b := syncMachine(t, dir)
 	os.Remove(filepath.Join(a.indDir, "One.pine"))
 	a.save()
@@ -308,7 +316,7 @@ func TestSyncLeavesAccounts(t *testing.T) {
 	a.set.AutoTrade.AccountID = "SECRET"
 	a.set.Alerts = []priceAlert{{ID: 1, Symbol: "AAA", Price: 1, Cond: "up", Webhook: "https://SECRET"}}
 	a.set.Chart.WatchW = 432.1
-	a.chooseSyncDir(dir)
+	share(a, dir)
 	data, err := os.ReadFile(filepath.Join(dir, syncFile))
 	if err != nil || strings.Contains(string(data), "SECRET") || strings.Contains(string(data), "432.1") {
 		t.Fatalf("%v\n%s", err, data)
@@ -439,46 +447,84 @@ func TestSyncChartsWait(t *testing.T) {
 	}
 }
 
-// 以这台为准, asked twice, makes the others what this machine is; what they
-// had is in a file 导入 takes.
-func TestSyncFromHere(t *testing.T) {
+// The first time a machine with a setup of its own joins, the user is asked
+// which is to be everyone's, and nothing changes until then; after that never
+// again. A new install is not asked.
+func TestSyncAsksOnce(t *testing.T) {
 	noSyncDelay(t)
+	for pick, want := range map[string]string{"用这台的": "MINE", "用已同步的": "THEIRS", "先不同步": ""} {
+		t.Run(pick, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, syncFile)
+			a, b := syncMachine(t, ""), syncMachine(t, "")
+			a.set.Watch, b.set.Watch = []string{"THEIRS"}, []string{"MINE"}
+			a.set.Drawings = map[string][]drawing{"THEIRS": {lineAt(a.newID(), 1)}}
+			b.open("ETHUSDT", "1h")
+			a.chooseSyncDir(dir)
+			if a.syncer.asks {
+				t.Fatal("the first of all was asked")
+			}
+			held := readText(t, file)
+			tb := newTester(b, true)
+			b.chooseSyncDir(dir)
+			b.save()
+			b.pullSync()
+			tb.Frame()
+			if !tb.HasText("用哪一份配置？") || !slices.Equal(b.set.Watch, []string{"MINE"}) || readText(t, file) != held {
+				t.Fatalf("before the answer: watching %v, %v", b.set.Watch, tb.Texts())
+			}
+			shot(t, tb, "sync-pick")
+			click(t, tb, pick)
+			a.pullSync()
+			if want == "" {
+				if b.syncTarget() != "" || b.syncer.asks || !slices.Equal(b.set.Watch, []string{"MINE"}) || readText(t, file) != held {
+					t.Fatalf("syncing on: %q, watching %v", b.syncTarget(), b.set.Watch)
+				}
+				return
+			}
+			backup, lost := "OpenBar-backup.json", "MINE"
+			if want == "MINE" {
+				backup, lost = "OpenBar-synced-backup.json", "THEIRS"
+			}
+			if _, old, err := parseBundle([]byte(readText(t, filepath.Join(filepath.Dir(b.file), backup)))); err != nil || !slices.Equal(old.Watch, []string{lost}) || lost == "THEIRS" && len(old.Drawings["THEIRS"]) != 1 {
+				t.Errorf("the backup: %v, watching %v", err, old.Watch)
+			}
+			for name, m := range map[string]*application{"a": a, "b": b} {
+				if !slices.Equal(m.set.Watch, []string{want}) || lookOf(m) != lookOf(a) || (m.symbol == "ETHUSDT") != (want == "MINE") {
+					t.Errorf("%s: watching %v, %s", name, m.set.Watch, lookOf(m))
+				}
+			}
+			b.set.Watch = []string{want, "LATER"}
+			b.save()
+			a.pullSync()
+			a.set.Watch = []string{want, "LATER", "THERE"}
+			a.save()
+			b.pullSync()
+			if !slices.Equal(b.set.Watch, a.set.Watch) || len(b.set.Watch) != 3 {
+				t.Fatalf("a change on the other: %v, here %v", a.set.Watch, b.set.Watch)
+			}
+			c := testAppFrom(loadSettings(b.file)) // b, started again
+			c.file, c.indDir, c.spawn = b.file, b.indDir, b.spawn
+			c.pullSync()
+			if a.syncer.asks || b.syncer.asks || c.syncer.asks || !slices.Equal(a.set.Watch, b.set.Watch) {
+				t.Fatalf("asked again: %v, %v", a.set.Watch, b.set.Watch)
+			}
+		})
+	}
+
 	dir := t.TempDir()
 	a := syncMachine(t, "")
-	a.set.Watch = []string{"OLD"}
+	a.set.Watch = []string{"THEIRS"}
 	a.chooseSyncDir(dir)
-	b := syncMachine(t, dir)
-	b.set.SyncDir = "" // away for a while
-	b.set.Watch = []string{"MINE"}
-	b.open("ETHUSDT", "1h")
-	a.set.Watch = []string{"OLD", "NEWER"}
-	a.set.Drawings = map[string][]drawing{"OLD": {lineAt(a.newID(), 1)}}
-	a.save()
-	b.set.SyncDir = dir
-
-	tb := syncPageOf(t, b)
-	click(t, tb, "以这台为准")
-	if b.syncer.override || !tb.HasText("全部换成这台") {
-		t.Fatalf("not asked first: %v", tb.Texts())
-	}
-	shot(t, tb, "sync-from-here")
-	click(t, tb, "全部换成这台")
-	a.pullSync()
-	for name, m := range map[string]*application{"a": a, "b": b} {
-		if !slices.Equal(m.set.Watch, []string{"MINE"}) || len(m.set.Drawings["OLD"]) != 0 || m.symbol != "ETHUSDT" {
-			t.Errorf("%s: watching %v, on %s", name, m.set.Watch, m.symbol)
-		}
-	}
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(b.file), "OpenBar-synced-backup.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, s, err := parseBundle(data); err != nil || !slices.Equal(s.Watch, []string{"OLD", "NEWER"}) || len(s.Drawings["OLD"]) != 1 {
-		t.Errorf("the backup: %v, watching %v", err, s.Watch)
+	fresh := testApp()
+	fresh.indDir, fresh.file, fresh.spawn = t.TempDir(), filepath.Join(t.TempDir(), "settings.json"), spawnSync
+	fresh.chooseSyncDir(dir)
+	if fresh.syncer.asks || !slices.Equal(fresh.set.Watch, []string{"THEIRS"}) {
+		t.Fatalf("a new install: asked %v, watching %v", fresh.syncer.asks, fresh.set.Watch)
 	}
 }
 
-// Machines that synced before tabs did take the charts of the first updated.
+// Machines that synced before tabs did are asked once more, for the charts.
 func TestSyncChartsAfterUpdate(t *testing.T) {
 	noSyncDelay(t)
 	dir := t.TempDir()
@@ -496,7 +542,15 @@ func TestSyncChartsAfterUpdate(t *testing.T) {
 	write(t, file, string(data))
 	a.symbol, b.symbol = "ETHUSDT", "SOLUSDT"
 	a.save()
+	a.pullSync()
+	if a.syncer.asks {
+		a.pickSync(pickHere)
+	}
 	b.pullSync()
+	if !b.syncer.asks {
+		t.Fatal("the second was not asked")
+	}
+	b.pickSync(pickTheirs)
 	a.pullSync()
 	if x, y := lookOf(a), lookOf(b); x != "s ETHUSDT@1h *0" || x != y {
 		t.Fatalf("after the update: %q and %q", x, y)
@@ -552,7 +606,7 @@ func TestSyncedLayoutOnPhone(t *testing.T) {
 	a.save()
 	b, tt := phoneApp(393, 759)
 	b.indDir, b.file, b.spawn = t.TempDir(), filepath.Join(t.TempDir(), "settings.json"), spawnSync
-	b.chooseSyncDir(dir)
+	share(b, dir)
 	tt.Frame()
 	if b.maxed != 1 || b.symbol != "ETHUSDT" || !tt.HasText("ETH") {
 		t.Fatalf("chart %d alone, on %s: %v", b.maxed, b.symbol, tt.Texts())

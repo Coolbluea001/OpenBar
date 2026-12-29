@@ -44,7 +44,7 @@ func lockedPair(t *testing.T) (a, b *application, file string) {
 	a.set.OrderConfirm.SkipCancel = true
 	a.set.RealStopPresets = map[string]realStopPreset{"binance|spot|BTCUSDT": {SL: "1", TP: "2"}}
 	a.set.Alerts = []priceAlert{{ID: nextID(0), Symbol: "BTCUSDT", Price: 1, Cond: "up", Active: true, NoToast: true, NoDesktop: true, Webhook: "https://PLAIN-HOOK"}}
-	a.chooseSyncDir(dir)
+	share(a, dir)
 	a.setSyncPassword(testSyncPassword, false)
 	b = syncMachine(t, dir)
 	return a, b, filepath.Join(dir, syncFile)
@@ -132,9 +132,9 @@ func TestSyncAccountsMeet(t *testing.T) {
 	b.autoTrade = autoTradeRuntime{Key: "k", Strategy: "x", AccountID: "account-b"}
 	a.set.Proxy = proxySettings{Mode: "http", Host: "10.0.0.2", Port: "8080"}
 	b.set.Proxy = proxySettings{Mode: "http", Host: "127.0.0.1", Port: "10808"}
-	a.chooseSyncDir(dir)
+	share(a, dir)
 	a.setSyncPassword(testSyncPassword, false)
-	b.chooseSyncDir(dir)
+	share(b, dir)
 	b.setSyncPassword(testSyncPassword, true)
 	a.pullSync()
 	for name, m := range map[string]*application{"a": a, "b": b} {
@@ -246,7 +246,7 @@ func TestSyncPasswordPage(t *testing.T) {
 	dir := t.TempDir()
 	a := syncMachine(t, "")
 	a.set.OrderConfirm.SkipBuy = true
-	a.chooseSyncDir(dir)
+	share(a, dir)
 	ta := syncPageOf(t, a)
 	shot(t, ta, "sync-password")
 	click(t, ta, "开始同步账号和密钥")
@@ -318,18 +318,21 @@ func TestSyncReplayAndHalfTyped(t *testing.T) {
 	}
 }
 
-// 以这台为准 on a machine without the accounts, or without the password, takes
-// none of them from the others.
-func TestSyncFromHereLeavesAccounts(t *testing.T) {
+// A machine without the accounts, or without the password, whose setup is
+// picked for everyone takes none of them from the others.
+func TestSyncPickedHereLeavesAccounts(t *testing.T) {
 	noSyncDelay(t)
-	a, b, _ := lockedPair(t)
+	a, b, file := lockedPair(t)
 	had := accountNames(a)
 	if len(had) == 0 {
 		t.Fatal("no accounts to lose")
 	}
-	b.syncFromHere()
+	b.stopSync()
+	b.set.Watch = []string{"MINE"}
+	b.chooseSyncDir(filepath.Dir(file))
+	b.pickSync(pickHere)
 	a.pullSync()
-	if got := accountNames(a); !slices.Equal(got, had) || a.syncer.err != "" {
+	if got := accountNames(a); !slices.Equal(a.set.Watch, []string{"MINE"}) || !slices.Equal(got, had) || a.syncer.err != "" {
 		t.Fatalf("accounts %v, had %v, %q", got, had, a.syncer.err)
 	}
 	if b.setSyncPassword(testSyncPassword, true); !slices.Equal(accountNames(b), had) {

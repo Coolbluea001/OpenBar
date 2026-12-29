@@ -593,12 +593,12 @@ type googleStatus struct {
 	at             time.Time
 	login          bool // under way in the browser
 	chosen         bool // the setup syncs there, if it can
-	here           hereStatus
+	waits          bool // the charts here stay as they are for now
 }
 
 func (a *application) googleStatusNow() googleStatus {
 	sy := &a.syncer
-	st := googleStatus{login: sy.login != nil, trouble: sy.googleErr, chosen: a.set.SyncTo == googleTarget, here: a.hereStatusNow()}
+	st := googleStatus{login: sy.login != nil, trouble: sy.googleErr, chosen: a.set.SyncTo == googleTarget, waits: sy.waits}
 	if st.chosen {
 		if g := a.googleAccount(); g != nil && !sy.signedOut {
 			st.email, st.at = g.tok.Email, a.set.SyncAt
@@ -677,13 +677,13 @@ func (a *application) googlePanel(t *ui.Theme, k palette, st googleStatus, more 
 			})
 		})
 	} else {
-		sectionNote(t, "登录后，所有设备都是同一份：自选、图表、指标、画线和警报，改哪台都一样。账号里已有配置时，这台会换成它的样子，原来的先备份。数据存在你自己的谷歌云端硬盘里，我们看不到。")
+		sectionNote(t, "登录后，所有设备都是同一份：自选、图表、指标、画线和警报，改哪台都一样。第一次登录时，如果账号里和这台各有一份，会问你用哪份。数据存在你自己的谷歌云端硬盘里，我们看不到。")
 	}
 	if st.trouble != "" {
 		ui.Text(st.trouble).Style(s.FontSize(12), s.TextColor(k.down), s.Padding(6, 0, 0, 0))
 	}
-	if st.email != "" {
-		a.syncHere(t, st.here)
+	if st.email != "" && st.waits {
+		a.syncWaits(t)
 	}
 	buttonsRight(func() {
 		switch {

@@ -262,7 +262,9 @@ func TestGoogleSync(t *testing.T) {
 
 	b := g.machine()
 	b.set.Watch = []string{"BBB"}
-	click(t, accountOf(t, b), "用谷歌账号登录")
+	tb := accountOf(t, b)
+	click(t, tb, "用谷歌账号登录")
+	click(t, tb, "用已同步的")
 	b.setSyncPassword(testSyncPassword, true)
 	a.pullSync()
 	for _, m := range []*application{a, b} {

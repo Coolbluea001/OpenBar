@@ -34,7 +34,7 @@ import (
 // too. Tabs are items as well, so every machine shows the same charts; the
 // windows beside them stay each machine's own, and the accounts too, unless
 // the user sets a sync password: see sync_secrets.go. A machine that joins
-// takes what is there in place of its own.
+// shares what is there, or gives its own: see joinSync.
 
 // syncItem is one item: its value, none once deleted, and when it changed,
 // in Unix ms.
@@ -83,22 +83,22 @@ var (
 // syncer is the state of the sync folder, and the dialogs asking for a file
 // or a folder.
 type syncer struct {
-	watching bool
-	folder   *syncFolder
-	saveFile func(name string, data []byte) (string, error) // where an export goes, "" for none
-	openFile func() ([]byte, error)                         // what to import, nil for none
-	pickDir  func() (string, error)                         // the sync folder, "" for none
-	pending  bool                                           // a push waits for syncDelay
-	reading  bool                                           // the folder's file is being read
-	again    bool                                           // and is to be again after
-	joining  bool                                           // the target was just chosen: what it holds comes here
-	behind   bool                                           // the charts may not be the sync's yet
-	waits    bool                                           // as they cannot change now: see keepsCharts
-	override bool                                           // the setup here is to take the place of the sync's
-	askHere  bool                                           // and the user is asked whether it should
-	mod      string                                         // the file's rev as last merged, "" to look again
-	state    *syncState                                     // as last saved, nil until read
-	err      string                                         // why the folder does not sync
+	watching  bool
+	folder    *syncFolder
+	saveFile  func(name string, data []byte) (string, error) // where an export goes, "" for none
+	openFile  func() ([]byte, error)                         // what to import, nil for none
+	pickDir   func() (string, error)                         // the sync folder, "" for none
+	pending   bool                                           // a push waits for syncDelay
+	reading   bool                                           // the folder's file is being read
+	again     bool                                           // and is to be again after
+	asks      bool                                           // which setup is to be everyone's: see joinSync
+	asksSaved time.Time                                      // when the one that is not here was saved
+	pick      string                                         // the answer, until it is done
+	behind    bool                                           // the charts may not be the sync's yet
+	waits     bool                                           // as they cannot change now: see keepsCharts
+	mod       string                                         // the file's rev as last merged, "" to look again
+	state     *syncState                                     // as last saved, nil until read
+	err       string                                         // why the folder does not sync
 
 	key      *syncVault // what the accounts are sealed with, once keyRead
 	keyRead  bool
@@ -147,6 +147,9 @@ func syncKey(parts ...string) string {
 }
 
 const orderKey, scriptPrefix, tabPrefix = "order/", "script/", "tab/"
+
+// pickHere and pickTheirs are the setups joinSync lets the user choose from.
+const pickHere, pickTheirs = "here", "theirs"
 
 // shownKey is the item of the tab shown and its active chart.
 const shownKey = "shown"
@@ -709,45 +712,102 @@ func (a *application) chooseSyncDir(dir string) {
 }
 
 // startSync syncs the setup through target from now on. What it already
-// holds, from another machine, takes the place of what is here (joinSync).
+// holds, from another machine, or what is here becomes both's (joinSync).
 func (a *application) startSync(target string) {
 	a.set.SyncTo, a.set.SyncDir, a.set.SyncAt = "", target, time.Time{}
 	if target == googleTarget {
 		a.set.SyncTo, a.set.SyncDir = googleTarget, ""
 	}
-	a.syncer.err, a.syncer.mod, a.syncer.joining, a.syncer.signedOut = "", "", true, false
+	a.syncer.err, a.syncer.mod, a.syncer.asks, a.syncer.pick, a.syncer.signedOut = "", "", false, "", false
 	a.syncer.unwatch() // another account's, maybe
 	a.updateSyncWatch()
 	a.pullSync()
 }
 
-// joinSync makes data, what the target the user just chose holds, the setup
-// here, the one before kept in a backup. It returns what takeSynced does.
+// firstSync is whether this machine is yet to share the setup of its target,
+// charts and all: from then on there is one, whichever machine changes it.
+func (a *application) firstSync() bool {
+	last := a.lastSync()
+	return a.set.SyncAt.IsZero() || last != nil && last.Held[shownKey] == ""
+}
+
+// ownSetup is whether this machine has something of its own that theirs would
+// take the place of: a new install has not.
+func (a *application) ownSetup(theirs map[string]syncItem) bool {
+	now, err := a.syncNow()
+	defaults, _ := syncItems(defaultSettings())
+	for key, v := range now {
+		if !bytes.Equal(v, theirs[key].V) && !bytes.Equal(v, defaults[key]) {
+			return true
+		}
+	}
+	for key := range defaults {
+		if _, ok := now[key]; !ok && theirs[key].V != nil { // taken out here
+			return true
+		}
+	}
+	return err != nil
+}
+
+// joinSync shares the setup data holds, this machine's first: where it has its
+// own the user is asked, once, which of the two it is to be. The other is
+// kept in a backup. It returns what takeSynced does.
 func (a *application) joinSync(rev string, data []byte) []byte {
-	if _, _, err := parseSync(data); err != nil {
+	sy := &a.syncer
+	theirs, _, err := parseSync(data)
+	if err != nil {
 		a.dropTarget()
-		a.syncer.err = lang.F("同步文件 %s 读不出来：%s", syncFile, err)
+		sy.err = lang.F("同步文件 %s 读不出来：%s", syncFile, err)
 		return nil
 	}
-	backup := a.backup()
+	if sy.asks || sy.pick == "" && a.ownSetup(theirs.Items) {
+		if a.dialog {
+			a.closeSettings(false)
+		}
+		a.setPopup(&a.accountMenu, false)
+		sy.asks, sy.asksSaved, sy.mod = true, theirs.Saved, rev
+		return nil
+	}
 	if a.dialog {
 		a.closeSettings(false)
+	}
+	if a.syncBusy() {
+		sy.mod = ""
+		return nil
+	}
+	var backup, said string
+	if sy.pick == pickHere {
+		backup, said = a.keepSynced(theirs.Items), "所有设备都会用这台的配置，原来那份备份在 %s"
+	} else {
+		backup, said = a.backup(), "已换成另一份配置，原来的备份在 %s"
 	}
 	out := a.takeSynced(rev, data)
 	if a.syncLockNow() == syncLocked {
 		defer a.notify(lang.T("账号和密钥已加密，在「设置 › 同步」输入同步密码后才会同步过来"), "")
 	}
-	if a.syncer.err != "" {
-		a.notify(a.syncer.err, "")
-	} else if backup != "" {
-		a.notify(lang.F("已换成另一份配置，原来的备份在 %s", backup), "")
+	if sy.err != "" {
+		a.notify(sy.err, "")
+		return out
+	}
+	asked := sy.pick != ""
+	sy.pick = ""
+	if asked && backup != "" {
+		a.notify(lang.F(said, backup), "")
 	}
 	return out
 }
 
+// pickSync is the user's answer to joinSync.
+func (a *application) pickSync(pick string) {
+	a.syncer.asks, a.syncer.pick = false, pick
+	a.pullSync()
+	a.publishUI()
+}
+
 func (a *application) dropTarget() {
 	a.keepGoogle(nil)
-	a.set.SyncTo, a.set.SyncDir, a.set.SyncAt, a.syncer.joining = "", "", time.Time{}, false
+	a.set.SyncTo, a.set.SyncDir, a.set.SyncAt = "", "", time.Time{}
+	a.syncer.asks, a.syncer.pick = false, ""
 	a.updateSyncWatch()
 }
 
@@ -756,7 +816,7 @@ func (a *application) stopSync() {
 	a.syncer.err, a.syncer.state, a.syncer.mod = "", nil, ""
 	a.syncer.newKey, a.syncer.keyForm, a.syncer.keyErr, a.syncer.keyNote = false, false, "", ""
 	a.syncer.googleErr, a.syncer.signedOut = "", false
-	a.syncer.behind, a.syncer.waits, a.syncer.override, a.syncer.askHere = false, false, false, false
+	a.syncer.behind, a.syncer.waits = false, false
 	a.keepSyncKey(nil)
 	if path := a.syncStatePath(); path != "" {
 		os.Remove(path)
@@ -898,13 +958,10 @@ func (a *application) pullSync() {
 				s.again = true
 			case err != nil:
 				failed("同步读取失败：%s", err)
-			case s.joining && data != nil:
+			case data != nil && a.firstSync():
 				out = a.joinSync(rev, data)
 			default:
 				out = a.takeSynced(rev, data)
-			}
-			if !a.set.SyncAt.IsZero() {
-				s.joining = false
 			}
 			if out == nil {
 				done()
@@ -941,7 +998,10 @@ func (a *application) takeSynced(mod string, data []byte) (out []byte) {
 			return nil
 		}
 	}
-	last := a.lastSync()
+	first, last := a.firstSync(), a.lastSync()
+	if first {
+		last = nil
+	}
 	if last == nil && len(theirs.Items) > 0 {
 		if a.syncBusy() {
 			a.syncer.mod = ""
@@ -955,16 +1015,12 @@ func (a *application) takeSynced(mod string, data []byte) (out []byte) {
 	}
 	var mine, merged map[string]syncItem
 	var take bool
-	tabbed := func(items map[string]syncItem) bool { // not a version's from before tabs were items
-		return slices.ContainsFunc(slices.Collect(maps.Keys(items)), func(key string) bool { return ofTabs(key) && items[key].V != nil })
-	}
-	if a.syncer.override && data != nil {
-		a.keepSynced(theirs.Items)
+	if a.syncer.pick == pickHere && data != nil {
 		mine = overriding(now, theirs.Items)
 		merged = mine
-	} else if last == nil && a.syncer.joining && len(theirs.Items) > 0 {
+	} else if first && len(theirs.Items) > 0 {
 		mine, take = map[string]syncItem{}, true
-		if !tabbed(theirs.Items) {
+		if len(tabsIn(theirs.Items)) == 0 { // a version's from before tabs were items
 			mine = joining(now, theirs.Items, time.Time{}, false)
 			maps.DeleteFunc(mine, func(key string, _ syncItem) bool { return !ofTabs(key) })
 		}
@@ -977,9 +1033,6 @@ func (a *application) takeSynced(mod string, data []byte) (out []byte) {
 		mine = a.changedSince(last, now)
 		if legacy { // from a machine yet to be updated: only what it adds
 			maps.DeleteFunc(theirs.Items, func(key string, _ syncItem) bool { _, ok := mine[key]; return ok })
-		}
-		if tabbed(theirs.Items) && !slices.ContainsFunc(slices.Collect(maps.Keys(last.Held)), ofTabs) { // synced first by a version that left them out
-			maps.DeleteFunc(mine, func(key string, _ syncItem) bool { return ofTabs(key) })
 		}
 		merged = mergeItems(mine, theirs.Items)
 		for key, it := range merged {
@@ -1027,7 +1080,6 @@ func (a *application) takeSynced(mod string, data []byte) (out []byte) {
 		}
 	}
 
-	a.syncer.override = false
 	doc := syncDoc{App: bundleApp, Version: syncVersion, Saved: theirs.Saved, Items: merged}
 	a.syncer.err, a.syncer.mod = "", mod
 	if data == nil || legacy || !sameItems(merged, theirs.Items) {
@@ -1249,18 +1301,11 @@ func (a *application) keepsCharts(next []tabSettings, items map[string]syncItem)
 	return false
 }
 
-// syncFromHere makes the setup here every other machine's.
-func (a *application) syncFromHere() {
-	a.syncer.askHere, a.syncer.override = false, true
-	a.pullSync()
-	a.publishUI()
-}
-
 // keepSynced writes the setup items hold beside the settings, as a file 导入
-// takes, before this machine's replaces it everywhere.
-func (a *application) keepSynced(items map[string]syncItem) {
+// takes, before this machine's replaces it everywhere, and returns where.
+func (a *application) keepSynced(items map[string]syncItem) string {
 	if a.file == "" {
-		return
+		return ""
 	}
 	s, err := withSynced(a.set, items)
 	if tabs := tabsIn(items); len(tabs) > 0 {
@@ -1284,10 +1329,9 @@ func (a *application) keepSynced(items map[string]syncItem) {
 		err = writeAtomic(path, data, 0o600)
 	}
 	if err != nil {
-		a.notify(lang.F("备份没写成：%s", err), "")
-		return
+		return ""
 	}
-	a.notify(lang.F("其他设备会换成这台的样子，它们原来的备份在 %s", path), "")
+	return path
 }
 
 // applyScripts makes the scripts' folder hold items' scripts. One deleted

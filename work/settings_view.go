@@ -786,10 +786,10 @@ func (a *application) syncPage(t *ui.Theme, k palette) {
 		keyErr, note   string
 		login          bool
 		googleErr      string
-		here           hereStatus
+		waits          bool
 	}
 	status := modelValue(a, func() folderStatus {
-		return folderStatus{a.syncTarget(), a.syncer.err, a.set.SyncAt, a.syncLockNow(), a.syncer.keyForm, a.syncer.deriving, a.syncer.keyErr, a.syncer.keyNote, a.syncer.login != nil, a.syncer.googleErr, a.hereStatusNow()}
+		return folderStatus{a.syncTarget(), a.syncer.err, a.set.SyncAt, a.syncLockNow(), a.syncer.keyForm, a.syncer.deriving, a.syncer.keyErr, a.syncer.keyNote, a.syncer.login != nil, a.syncer.googleErr, a.syncer.waits}
 	})
 	ui.DynamicOn(status.Get, func(folderStatus) { a.syncFolderControls(t, k) })
 }
@@ -814,7 +814,7 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 	}
 	if !a.mobile && a.set.SyncTo == "" { // a phone has no folder a cloud drive syncs
 		section(t, "同步文件夹")
-		sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。之后所有电脑都是同一份：自选、图表、指标、画线、警报、笔记和脚本，改哪台都一样。文件夹里已有配置时，这台会换成它的样子，原来的先备份。不用注册，也不经过服务器。")
+		sectionNote(t, "每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹。之后所有电脑都是同一份：自选、图表、指标、画线、警报、笔记和脚本，改哪台都一样。第一次用时，如果文件夹里和这台各有一份，会问你用哪份。不用注册，也不经过服务器。")
 		row("文件夹", func() {
 			dir := a.set.SyncDir
 			if dir == "" {
@@ -845,8 +845,8 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 			ui.Text(a.set.SyncAt.Local().Format("2006-01-02 15:04:05")).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(t.TextMuted))
 		})
 	}
-	if folder && a.syncTarget() != "" {
-		a.syncHere(t, a.hereStatusNow())
+	if folder && a.syncer.waits {
+		a.syncWaits(t)
 	}
 	if folder && a.syncer.err != "" {
 		ui.Text(a.syncer.err).Style(s.FontSize(12), s.TextColor(k.down), s.Padding(0, 0, 8, 0))
@@ -856,36 +856,32 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 	}
 }
 
-// hereStatus is what syncHere shows.
-type hereStatus struct{ ask, wait bool }
-
-func (a *application) hereStatusNow() hereStatus {
-	return hereStatus{a.syncer.askHere, a.syncer.waits}
+// syncWaits says that the charts here are not the other devices' for now.
+func (a *application) syncWaits(t *ui.Theme) {
+	ui.Text(lang.T("下单栏、回放或自动交易开着，图表等关掉后再同步")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(6, 0, 0, 0))
 }
 
-// syncHere makes every other machine's setup this one's, asked twice.
-func (a *application) syncHere(t *ui.Theme, st hereStatus) {
-	text := "让其他设备都变成这台的样子"
-	if st.ask {
-		text = "其他设备上的自选、图表、画线、警报和脚本会全部换成这台的，它们原来的会先备份。确定吗？"
-	} else if st.wait {
-		text = "下单栏、回放或自动交易开着，图表等关掉后再同步"
+// syncPickDialog asks which setup every device is to have from now on, the
+// first time one with its own joins. Closed, nothing syncs.
+func (a *application) syncPickDialog(t *ui.Theme, k palette) {
+	if !a.syncer.asks {
+		return
 	}
-	set := func(ask bool) func() {
-		return func() {
-			a.syncer.askHere = ask
-			a.publishUI()
-		}
-	}
-	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Padding(10, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Text(lang.T(text)).Style(s.FontSize(12.5), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0))
-		if st.ask {
-			ui.Button(lang.T("取消")).Label(lang.T("不换")).OnClick(set(false))
-			ui.PrimaryButton(lang.T("全部换成这台")).OnClick(a.syncFromHere)
-			return
-		}
-		ui.Button(lang.T("以这台为准")).OnClick(set(true))
-	})
+	c := ui.Current()
+	dialogBase(&a.syncer.asks, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.45)))
+		panel.Style(s.Width(func() float32 { return min(440, c.Size().Get().Width-32) }), s.Radius(10), s.Background(k.bg), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: s.RGBA(0, 0, 0, 0.35)})).Label(lang.T("用哪一份配置？"))
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			dialogHeader(t, k, "用哪一份配置？", "先不同步", a.stopSync)
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 24, 24, 24)).Children(func() {
+				ui.Text(lang.F("已经有一份同步的配置（%s 存的），和这台的不一样。选一份，之后所有设备都是它的样子，改哪台都一样。没选的那份会先备份。", a.syncer.asksSaved.Local().Format("2006-01-02 15:04"))).Style(s.FontSize(13), s.TextColor(t.Text), s.Padding(0, 0, 12, 0))
+				buttonsRight(func() {
+					ui.Button(lang.T("用这台的")).OnClick(func() { a.pickSync(pickHere) })
+					ui.PrimaryButton(lang.T("用已同步的")).OnClick(func() { a.pickSync(pickTheirs) })
+				})
+			})
+		})
+	}, a.stopSync)
 }
 
 // tradePage configures live trading's review dialogs and the strategy
