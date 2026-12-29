@@ -56,6 +56,9 @@ func main() {
 	a.haptic = mygo.Haptics.Medium
 	a.openOS = openWindow
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
+	if onDevice { // the system ends the app in the background without shutdown
+		mygo.App.OnDidResignActive(func() { saveSettings(a.file, a.current()) })
+	}
 	a.openBrowser = mygo.Shell.OpenExternal
 	a.toFront = func() {
 		if win != nil {
