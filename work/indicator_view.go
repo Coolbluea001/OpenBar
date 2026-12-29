@@ -110,8 +110,9 @@ func (a *application) deleteIndicator(id int64) {
 
 // indicatorsButton opens the list of indicators to add.
 func (a *application) indicatorsButton(t *ui.Theme, k palette) {
+	iconOnly := a.bar.fold >= foldWords || (a.phone && a.winW < phoneSide)
 	pad := float32(10)
-	if a.bar.fold >= foldWords {
+	if iconOnly {
 		pad = 7
 	}
 	b := ui.Row().Key("indicators").Style(mygostyle.Height(28), mygostyle.Padding(0, pad), mygostyle.Margin(mygostyle.Pad(0, 4, 0, 6).Logical()), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("指标")).Tooltip(lang.T("添加指标"))
@@ -123,7 +124,7 @@ func (a *application) indicatorsButton(t *ui.Theme, k palette) {
 	}
 	b.Children(func() {
 		ui.Icon(fxIcon).Style(mygostyle.Width(18), mygostyle.Height(18), mygostyle.TextColor(t.Text))
-		if a.bar.fold < foldWords {
+		if !iconOnly {
 			fixedText(ui.Span{Text: lang.T("指标"), Style: mygostyle.Of(mygostyle.FontSize(13.5), mygostyle.FontWeight(500), mygostyle.TextColor(t.Text))})
 		}
 	})

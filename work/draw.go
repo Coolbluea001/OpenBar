@@ -392,21 +392,21 @@ func fillPieces(p *ui.Painter, x, top, bottom func(int) float32, i0, i1 int, c m
 	flush()
 }
 
-// outline draws r's edges one device pixel (px) wide, inside it.
-func outline(p *ui.Painter, r ui.Rect, px float32, c mygostyle.Color) {
-	if r.W <= 2*px || r.H <= 2*px {
+// outline draws r's edges w DIPs wide, inside it.
+func outline(p *ui.Painter, r ui.Rect, w float32, c mygostyle.Color) {
+	if r.W <= 2*w || r.H <= 2*w {
 		p.Fill(r, c, 0)
 		return
 	}
 	if c.A == 255 {
-		p.Border(r, c, px, 0)
+		p.Border(r, c, w, 0)
 		return
 	}
 	// The two translucent edges at each corner overlap.
-	p.Fill(ui.Rect{X: r.X, Y: r.Y, W: px, H: r.H}, c, 0)
-	p.Fill(ui.Rect{X: r.X + r.W - px, Y: r.Y, W: px, H: r.H}, c, 0)
-	p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: px}, c, 0)
-	p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - px, W: r.W, H: px}, c, 0)
+	p.Fill(ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, c, 0)
+	p.Fill(ui.Rect{X: r.X + r.W - w, Y: r.Y, W: w, H: r.H}, c, 0)
+	p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: w}, c, 0)
+	p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - w, W: r.W, H: w}, c, 0)
 }
 
 func pctText(v float64, d int) string {
@@ -1312,7 +1312,7 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 			}
 			t, bt := snap(y(max(b.O, b.C))), snap(y(min(b.O, b.C)))
 			cx := strokeCenter(xc, stroke, px)
-			box := ui.Rect{X: cx - bodyW/2, Y: t, W: bodyW, H: max(bt-t, px)}
+			box := ui.Rect{X: cx - bodyW/2, Y: t, W: bodyW, H: max(bt-t, stroke)}
 			if st.Wick {
 				p.Line(cx, snap(y(b.H)), cx, box.Y, stroke, wick)
 				p.Line(cx, box.Y+box.H, cx, snap(y(b.L)), stroke, wick)
@@ -1321,7 +1321,7 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 				p.Fill(box, body, 0)
 			}
 			if edged {
-				outline(p, box, px, edge)
+				outline(p, box, stroke, edge)
 			}
 			i = j + 1
 		}
@@ -1358,7 +1358,7 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 			xc := plot.X + v.x(i, plot.W, n)
 			left, right := snap(xc-v.spacing/2), snap(xc+v.spacing/2)
 			t, bt := snap(y(max(b.O, b.C))), snap(y(min(b.O, b.C)))
-			box := ui.Rect{X: left, Y: t, W: max(right-left, px), H: max(bt-t, px)}
+			box := ui.Rect{X: left, Y: t, W: max(right-left, px), H: max(bt-t, stroke)}
 			if st.RenkoWicks {
 				cx := strokeCenter(mid(xc), stroke, px)
 				p.Line(cx, snap(y(b.H)), cx, box.Y, stroke, wick)
@@ -1368,7 +1368,7 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 				p.Fill(box, body, 0)
 			}
 			if st.Borders {
-				outline(p, box, px, edge)
+				outline(p, box, stroke, edge)
 			}
 		}
 	case "bars":
