@@ -42,7 +42,7 @@ func sectionOf(sym string) string {
 		return sec
 	}
 	switch {
-	case strings.HasPrefix(sym, "CME:"), market.IsCnFuture(sym):
+	case strings.HasPrefix(sym, "CME:"), market.IsCnFuture(sym), market.IsHistory(sym):
 		return "futures"
 	case strings.HasPrefix(sym, "FX:"):
 		return "fx"

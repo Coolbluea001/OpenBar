@@ -6,6 +6,7 @@ package lang
 // ./lang -run Spanish -v` checks them and lists those still missing.
 var es = map[string]string{
 	"新建标签":             "Nueva pestaña",
+	"本地历史":             "Historial local",
 	"切换品种":             "Cambiar símbolo",
 	"对比":               "Comparar",
 	"将当前品种移出自选":        "Quitar el símbolo actual de la lista",
@@ -2831,6 +2832,7 @@ var es = map[string]string{
 	"按当前回放收盘价开一笔空单，可连续开多笔":                                              "Abrir un corto al cerrar la repetición actual; cada clic abre otro",
 	"真实交易保护记录读取失败，请核对交易所订单":                                             "No se pudo cargar el diario de protección; concilia primero las órdenes del exchange",
 	"自动交易记录归档失败：%s；旧记录仍保留在主记录中":                                         "Error al archivar la orden: %s. Las filas antiguas permanecen en el diario activo.",
+	"来自本机 history 文件夹里的分钟线，不是实时行情":                                      "Minutos de la carpeta history de este equipo, no en tiempo real",
 	"选择一个账户进行编辑；图表真实交易使用默认账户。":                                          "Selecciona una cuenta para editar; el trading desde el gráfico utiliza la cuenta predeterminada.",
 	"API Key 没有这个账户、来源 IP 或操作的权限":                                       "La clave API no está permitida para esta cuenta, IP de origen u operación",
 	"method 的第一个参数要写明类型，如 method %s(pivot this)":                        "El primer parámetro de un método necesita su tipo, como method %s(pivot this)",

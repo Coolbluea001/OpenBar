@@ -75,6 +75,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 | **孟加拉达卡证券交易所** | `DSEBD:GP`、`DSEBD:BEXIMCO`、`DSEBD:DSEX`、`DSEBD:DS30` | [DSE Intelligence](https://stockchartbd.com/developers.php) 公开接口，数据源自 dsebd.org | 408 只股票和基金，以及 DSEX、DS30、DSES、CDSET 指数，塔卡计价；只有日线、周线、月线，从 2024 年 8 月开始，更新可能比交易所晚几小时到一天 |
 | **Exness 差价合约** | `EXNESS:XAUUSD`、`EXNESS:EURUSD`、`EXNESS:BTCUSD` | 你自己的 Exness 账户（Exness Trader API 1.0.2） | K 线最小 1 秒（`S1`/`S5`/`S15`），签名 WebSocket 实时 bid 报价；在「交易所 API」里配置账户 |
 | **MetaTrader 5** | `MT5:EURUSD`、`MT5:US30.cash`、`MT5:#AAPL` | 你自己的券商，经同一台 Windows 电脑上的 MT5 终端 | 券商的全部品种，MT5 自己的 K 线和实时 bid 报价；[要运行一个小的桥接程序](#metatrader-5) |
+| **本地历史** | `HIST:NQ`、`HIST:EURUSD` | [你自己的分钟线文件](#本地历史)，放在本机 | 文件有多早，图表和回放就能到多早；更长的周期都由分钟线合成。不是实时行情 |
 
 <details>
 <summary>展开查看各数据源细节、代理规则与缓存目录</summary>
@@ -221,6 +222,24 @@ OpenBar 通过一个只读的 Python 小程序 [`mt5_bridge.py`](tools/mt5_bridg
 4. 在 OpenBar 里按 `Ctrl+K`，「交易所」选 **MT5**，再选品种。
 
 程序会从实时报价读出券商的服务器时间；休市时读不到，就用上次记住的，没有则按 UTC+2/+3（美国夏令时）算。K 线和 MT5 差几个小时的话，用 `--server-tz` 指定：`ny`（UTC+2/+3，美国夏令时）、`eu`（UTC+2/+3，欧洲夏令时）或固定时差如 `3`、`0`。
+
+### 本地历史
+
+想回放得比免费数据源更早，可以把自己的分钟线放进 `settings.json` 旁边的 `history` 文件夹（位置见「配置与缓存位置」），每个品种一个文件夹，每个月（UTC）一个文件：
+
+```
+history/NQ/2026-10.csv
+history/NQ/2026-11.csv.gz
+history/NQ/2026-12.part.csv
+```
+
+一行是一分钟：开盘时间（Unix 毫秒）、开、高、低、收、成交量，从旧到新，没有表头。没有成交的分钟可以不写。文件可以用 gzip 压缩；还没走完的月份可以命名为 `.part`，有整月的文件时以整月的为准。
+
+```
+1793629800000,25811.25,25816.5,25809,25814.75,412
+```
+
+搜 `NQ` 或 `HIST`，选 `HIST:NQ`。所有品种都和 CME 一样，从纽约时间 18:00 开始算一天。OpenBar 只读取这些文件；请确认数据来源允许你这样使用。
 
 ### 从源码编译
 

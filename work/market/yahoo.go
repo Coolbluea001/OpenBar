@@ -207,6 +207,9 @@ func InstrumentOf(id string) (Instrument, bool) {
 	if in, ok := cnFutureOf(id); ok {
 		return in, true
 	}
+	if in, ok := historyOf(id); ok {
+		return in, true
+	}
 	if i := slices.IndexFunc(Forex, func(f Instrument) bool { return f.ID == id }); i >= 0 {
 		return Forex[i], true
 	}

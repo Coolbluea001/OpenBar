@@ -1464,7 +1464,7 @@ func (a *application) foundFor(query string) *foundCache {
 			in.Alias = q // found by the ticker as it was written
 			local = slices.Concat(local, []market.Instrument{in})
 		}
-		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.taiwan.list, a.nse.list, a.psx.list, a.moex.list, a.saudi.list, market.Dhaka), a.stocksFor(q), a.zhFound[q], math.MaxInt)
+		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.history().Markets(), a.taiwan.list, a.nse.list, a.psx.list, a.moex.list, a.saudi.list, market.Dhaka), a.stocksFor(q), a.zhFound[q], math.MaxInt)
 		if typed != q { // 台積電, as Taipei lists it, before New York's
 			slices.SortStableFunc(hits, func(x, y market.Ticker) int { return a.taiwanNamed(y.Symbol, typed) - a.taiwanNamed(x.Symbol, typed) })
 		}
@@ -1941,6 +1941,8 @@ func (a *application) feedOf(sym string) market.Feed {
 		return a.exnessFeed()
 	case market.IsMT5(sym):
 		return a.mt5Feed()
+	case market.IsHistory(sym):
+		return a.history()
 	case market.IsPSX(sym):
 		return a.dps
 	case market.IsMOEX(sym):
@@ -2008,8 +2010,8 @@ func (a *application) barFeed(sym string) market.Feed {
 func (a *application) barFeedFor(sym, iv string) market.Feed {
 	f := a.barFeedOf(sym)
 	// MT5's are on this computer already, and what is kept of them would
-	// outlive a change of broker or of its server time.
-	if a.icons.dir != "" && !market.IsMT5(sym) {
+	// outlive a change of broker or of its server time; so are HIST:'s.
+	if a.icons.dir != "" && !market.IsMT5(sym) && !market.IsHistory(sym) {
 		a.syncKlinePolicy()
 		a.klines.setLimitMB(a.set.KlineCacheMB)
 		source, kind, profile := a.klineProfile(sym)
@@ -2063,6 +2065,8 @@ func byFeed(names []string) (groups [][]string) {
 			return "exness"
 		case market.IsMT5(n):
 			return "mt5"
+		case market.IsHistory(n):
+			return "history"
 		case market.IsPSX(n):
 			return "psx"
 		case market.IsMOEX(n):
