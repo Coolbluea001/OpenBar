@@ -266,6 +266,90 @@ func variance(a []float64, biased float64) float64 {
 	return sq / n
 }
 
+// covariance is that of the pairs of a and b without na. biased divides by
+// their count, else by one less.
+func covariance(a, b []float64, biased float64) float64 {
+	n, meanA, meanB := 0.0, 0.0, 0.0
+	for i, x := range a {
+		if y := b[i]; !math.IsNaN(x) && !math.IsNaN(y) {
+			n++
+			meanA += x
+			meanB += y
+		}
+	}
+	if n == 0 || biased == 0 && n < 2 {
+		return nan
+	}
+	meanA /= n
+	meanB /= n
+	sum := 0.0
+	for i, x := range a {
+		if y := b[i]; !math.IsNaN(x) && !math.IsNaN(y) {
+			sum += (x - meanA) * (y - meanB)
+		}
+	}
+	if biased == 0 {
+		return sum / (n - 1)
+	}
+	return sum / n
+}
+
+// arrayMode is the value a holds most often, of several the smallest.
+func arrayMode(a []float64) float64 {
+	best, most := nan, 0
+	s := sorted(a)
+	for i := 0; i < len(s); {
+		j := i
+		for j < len(s) && s[j] == s[i] {
+			j++
+		}
+		if j-i > most {
+			best, most = s[i], j-i
+		}
+		i = j
+	}
+	return best
+}
+
+// arrayPercentrank is the percentage of the other elements of a that are
+// not above a[k]. An na element is above none, and still one of them.
+func arrayPercentrank(a []float64, k int) float64 {
+	if len(a) < 2 || math.IsNaN(a[k]) {
+		return nan
+	}
+	below := -1 // a[k] itself
+	for _, x := range a {
+		if x <= a[k] {
+			below++
+		}
+	}
+	return float64(below) * 100 / float64(len(a)-1)
+}
+
+// standardized is how many standard deviations each element of a is from
+// their mean, na where it is na. Of equal elements each is 1.
+func standardized(a []float64) []float64 {
+	s := numbers(a)
+	mean := 0.0
+	for _, x := range s {
+		mean += x
+	}
+	mean /= float64(len(s))
+	dev := math.Sqrt(variance(a, 1))
+	out := make([]float64, len(a))
+	for i, x := range a {
+		switch {
+		case math.IsNaN(x):
+			out[i] = nan
+		case dev == 0:
+			out[i] = 1
+		default:
+			out[i] = (x - mean) / dev
+		}
+	}
+	return out
+}
+
 func eqNa(a, b float64) bool { return a == b || math.IsNaN(a) && math.IsNaN(b) }
 
 var arrOps = map[string]arrOp{
@@ -415,22 +499,51 @@ var arrOps = map[string]arrOp{
 	"stdev": {params: []string{"biased"}, gives: kFloat, run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
 		return math.Sqrt(variance(a, nzOr(v[0], 1)))
 	}},
+	"covariance": {params: []string{"id2", "biased"}, required: 1, gives: kFloat, run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
+		b := m.array(v[0])
+		if len(a) != len(b) {
+			m.runErr("两个数组的元素个数不一样：%d 和 %d", len(a), len(b))
+		}
+		return covariance(a, b, nzOr(v[1], 1))
+	}},
+	"mode": {gives: kFloat, elem: true, run: func(_ *Machine, _ float64, a []float64, _ [3]float64) float64 { return arrayMode(a) }},
+	"percentrank": {params: []string{"index"}, required: 1, gives: kFloat, run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
+		i := nzOr(v[0], 0)
+		if len(a) == 0 {
+			return nan
+		}
+		if int(i) < 0 { // not one from the end, as it is for get in v6
+			m.runErr("数组下标 %v 超出范围（数组有 %d 个元素）", i, len(a))
+		}
+		return arrayPercentrank(a, m.index(i, len(a), len(a)))
+	}},
+	"abs": {gives: kFloat, newArr: true, run: func(m *Machine, _ float64, a []float64, _ [3]float64) float64 {
+		out := make([]float64, len(a))
+		for i, x := range a {
+			out[i] = math.Abs(x)
+		}
+		return m.newArray(out, false)
+	}},
+	"standardize": {gives: kFloat, newArr: true, run: func(m *Machine, _ float64, a []float64, _ [3]float64) float64 {
+		return m.newArray(standardized(a), false)
+	}},
+	// every is false on an empty array, as TradingView's is.
+	"every": {gives: kFloat, run: func(_ *Machine, _ float64, a []float64, _ [3]float64) float64 {
+		return boolF(len(a) > 0 && !slices.ContainsFunc(a, func(x float64) bool { return !truth(x) }))
+	}},
+	"some": {gives: kFloat, run: func(_ *Machine, _ float64, a []float64, _ [3]float64) float64 {
+		return boolF(slices.ContainsFunc(a, truth))
+	}},
 	"reverse": {gives: kVoid, run: func(_ *Machine, _ float64, a []float64, _ [3]float64) float64 {
 		slices.Reverse(a)
 		return nan
 	}},
 	"sort": {params: []string{"order"}, gives: kVoid, run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
-		desc := v[0] < 0
-		slices.SortStableFunc(a, func(x, y float64) int {
-			switch {
-			case math.IsNaN(x) || math.IsNaN(y): // na last
-				return boolInt(math.IsNaN(x)) - boolInt(math.IsNaN(y))
-			case desc:
-				return cmpF(y, x)
-			}
-			return cmpF(x, y)
-		})
+		sortBy(a, v[0], cmpNumbers)
 		return nan
+	}},
+	"sort_indices": {params: []string{"order"}, gives: kFloat, newArr: true, run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
+		return m.sortIndices(a, v[0], cmpNumbers)
 	}},
 	"fill": {params: []string{"value", "index_from", "index_to"}, gives: kVoid, run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
 		from, to := 0, len(a)
@@ -462,6 +575,38 @@ var arrOps = map[string]arrOp{
 		return id
 	}},
 }
+
+// sortBy sorts a by compare. A negative order gives the same backwards, so
+// na comes first there, as PyneCore measured it on TradingView.
+func sortBy(a []float64, order float64, compare func(x, y float64) int) {
+	slices.SortStableFunc(a, compare)
+	if order < 0 {
+		slices.Reverse(a)
+	}
+}
+
+// sortIndices is a new array of the indices of a, sorted as sortBy sorts its
+// elements.
+func (m *Machine) sortIndices(a []float64, order float64, compare func(x, y float64) int) float64 {
+	out := make([]float64, len(a))
+	for i := range out {
+		out[i] = float64(i)
+	}
+	sortBy(out, order, func(i, j float64) int { return compare(a[int(i)], a[int(j)]) })
+	return m.newArray(out, false)
+}
+
+// cmpNumbers compares elements that are numbers, na after all of them.
+func cmpNumbers(x, y float64) int {
+	if math.IsNaN(x) || math.IsNaN(y) {
+		return boolInt(math.IsNaN(x)) - boolInt(math.IsNaN(y))
+	}
+	return cmpF(x, y)
+}
+
+// cmpTexts compares elements that are texts, by the texts and not their
+// numbers.
+func (m *Machine) cmpTexts(x, y float64) int { return strings.Compare(m.text(x), m.text(y)) }
 
 func nzOr(v, d float64) float64 {
 	if math.IsNaN(v) {
@@ -608,16 +753,17 @@ func (c *compiler) arrayCall(name string, recv *cx, x *callX, sc *scope) (cx, er
 			return strings.Join(parts, s)
 		}}, nil
 	}
-	if name == "sort" && id.elem == "string" { // by the texts, not their numbers
-		op.run = func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
-			desc := v[0] < 0
-			slices.SortStableFunc(a, func(x, y float64) int {
-				if desc {
-					x, y = y, x
-				}
-				return strings.Compare(m.text(x), m.text(y))
-			})
-			return nan
+	if id.elem == "string" {
+		switch name {
+		case "sort":
+			op.run = func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
+				sortBy(a, v[0], m.cmpTexts)
+				return nan
+			}
+		case "sort_indices":
+			op.run = func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
+				return m.sortIndices(a, v[0], m.cmpTexts)
+			}
 		}
 	}
 	run := func(m *Machine) float64 {
@@ -651,7 +797,10 @@ func (c *compiler) arrayCall(name string, recv *cx, x *callX, sc *scope) (cx, er
 		return elemOut(id.ref, run), nil
 	}
 	out := numX(run)
-	if op.newArr {
+	switch {
+	case name == "sort_indices":
+		out.ref = ref{arr: true, elem: "int"}
+	case op.newArr:
 		out.ref = id.ref
 	}
 	return out, nil

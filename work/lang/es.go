@@ -2598,6 +2598,7 @@ var es = map[string]string{
 	"OpenBar 还不支持 %s，会被跳过":                                              "OpenBar aún no es compatible con %s: se omite",
 	"linestyle 要是固定的，如 hline.style_dashed":                              "el estilo de línea debe ser fijo, como hline.style_dasshed",
 	"两个 matrix 的大小不一样：%d×%d 和 %d×%d":                                    "Las matrices difieren en tamaño: %d×%d y %d×%d",
+	"两个数组的元素个数不一样：%d 和 %d":                                              "Los arrays difieren en tamaño: %d y %d",
 	"交易客户端不支持此操作":                                                       "El cliente de trading no admite esta operación",
 	"仅支持币安和 Gate 的 U 本位永续":                                              "Solo perpetuos con margen de USDT de Binance y Gate",
 	"价格 %s · 仓位方向 %s · 保证金模式 %s":                                        "Precio %s · Lado de posición %s · Modo de margen %s",

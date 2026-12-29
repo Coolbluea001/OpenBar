@@ -1291,6 +1291,7 @@ var en = map[string]string{
 	"%s 的参数 %s 要是数组":                               "%s's argument %s must be an array",
 	"matrix 的范围 %v 到 %v 不对":                        "Wrong matrix range %v to %v",
 	"两个 matrix 的大小不一样：%d×%d 和 %d×%d":               "The matrices differ in size: %d×%d and %d×%d",
+	"两个数组的元素个数不一样：%d 和 %d":                         "The arrays differ in size: %d and %d",
 	"matrix 有 %d 个元素，排不成 %v×%v":                    "A matrix of %d elements cannot be reshaped to %v×%v",
 	"两个 matrix 的列数不一样：%d 和 %d":                     "The matrices differ in columns: %d and %d",
 	"matrix.mult：左边的列数 %d 要等于右边的行数 %d":             "matrix.mult: the left one's %d columns must match the right one's %d rows",
