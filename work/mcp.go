@@ -238,6 +238,7 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 			"serverInfo":      map[string]any{"name": "openbar", "title": "OpenBar", "version": cmp.Or(mygo.App.Version(), "dev")},
 			"instructions": "OpenBar is a desktop charting app. Chart tools use the main window's current tab. chart_list lists its charts with 1-based IDs and indicator instances; chart_update switches its active chart's symbol or interval. " +
 				"chart_state, chart_bars and footprint read the active chart; chart_snapshot returns its PNG image and chart_export its loaded bars as CSV. history_bars fetches market history independently of the chart and replay. " +
+				"chart_select makes another chart the active one and chart_goto scrolls to a time. replay_start hides everything after a time on every chart, replay_step walks on from there, replay_state tells where it is and replay_stop leaves it: during a replay, do not tell the user what came later unless asked. " +
 				"Other tools read a Binance or Gate perpetual's derivatives (open interest, funding, basis, liquidations, estimated liquidation levels) and Deribit options' gamma exposure. " +
 				"drawing_tools discovers all current UI drawing tools, anchors and styles; call it before drawing_create. drawing_list and the drawing operation tools read and edit persisted drawings. " +
 				"alert_create creates price alerts; notes_list and notes_create read and add chart notes. pine_read and pine_write read, check and save the user's Pine scripts; read a script before changing it. " +

@@ -29,6 +29,8 @@ Authorization: Bearer YOUR_LOCAL_API_KEY
 | --- | --- |
 | 图表状态与行情 | `chart_state`、`chart_bars`、`history_bars` |
 | 图表目录与设置 | `chart_list`、`chart_update` |
+| 活动图表与可见时间 | `chart_select`、`chart_goto` |
+| K 线回放 | `replay_start`、`replay_step`、`replay_state`、`replay_stop` |
 | 截图与 CSV | `chart_snapshot`、`chart_export` |
 | 行情分析 | `footprint`、`gex_report`、`derivatives`、`liquidations`、`liquidation_levels` |
 | Pine 脚本 | `pine_read`、`pine_write` |
