@@ -369,6 +369,9 @@ func (a *application) tabBar(t *ui.Theme, k palette, bar ui.TitleBar) {
 		a.tabAddButton(t, k)
 		// Left over: the room to drag the window by.
 		ui.Box().Style(mygostyle.Grow(1), mygostyle.Height(mygostyle.Fill)).DragWindow()
+		if a.hasGoogleAccount() {
+			a.accountButton(t, k)
+		}
 	})
 }
 

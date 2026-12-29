@@ -1179,6 +1179,7 @@ var es = map[string]string{
 	"位移":                      "Desplazamiento",
 	"信号警报":                    "Alerta de señal",
 	"停止同步":                    "Detener sincronización",
+	"同步设置…":                   "Ajustes de sincronización…",
 	"关闭导入":                    "Cerrar importación",
 	"关闭标签 %s":                 "Cerrar pestaña %s",
 	"净利润 %":                   "Beneficio neto %",

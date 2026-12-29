@@ -551,31 +551,113 @@ func googleTrouble(err error) string {
 	return err.Error()
 }
 
-// googleSection signs in to Google and out.
-func (a *application) googleSection(t *ui.Theme, k palette) {
+// googleStatus is what the account's button and panel show.
+type googleStatus struct {
+	email, trouble string // email "" signed out
+	at             time.Time
+	login          bool // under way in the browser
+	chosen         bool // the setup syncs there, if it can
+}
+
+func (a *application) googleStatusNow() googleStatus {
 	sy := &a.syncer
-	section(t, "谷歌账号")
-	sectionNote(t, "用谷歌账号登录后，你的设备会自动保持一致。数据存在你自己的谷歌云端硬盘里，一个 OpenBar 专用的隐藏文件夹。我们看不到它，OpenBar 也看不到你的其他文件。")
-	switch g := a.googleAccount(); {
-	case sy.login != nil:
-		row("登录", func() {
-			ui.Text(lang.T("请在浏览器里完成登录…")).Style(s.FontSize(12.5), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0))
-			ui.Button(lang.T("取消")).Label(lang.T("取消谷歌登录")).OnClick(a.cancelGoogle)
-		})
-	case a.set.SyncTo == googleTarget && g != nil && !sy.signedOut:
-		row("已登录", func() {
-			ui.Text(g.tok.Email).Style(s.FontSize(12.5), s.TextColor(t.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-			ui.Button(lang.T("退出登录")).OnClick(a.stopSync)
-		})
-	default:
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.PrimaryButton(lang.T("用谷歌账号登录")).Key("google-sign-in").OnClick(a.googleSignIn)
-			if a.set.SyncTo == googleTarget {
-				ui.Button(lang.T("停止同步")).OnClick(a.stopSync)
+	st := googleStatus{login: sy.login != nil, trouble: sy.googleErr, chosen: a.set.SyncTo == googleTarget}
+	if st.chosen {
+		if g := a.googleAccount(); g != nil && !sy.signedOut {
+			st.email, st.at = g.tok.Email, a.set.SyncAt
+		}
+		st.trouble = cmp.Or(st.trouble, sy.err)
+	}
+	return st
+}
+
+// hasGoogleAccount is whether this build signs in to Google, or did.
+func (a *application) hasGoogleAccount() bool {
+	return a.syncer.hasGoogle || a.set.SyncTo == googleTarget
+}
+
+var personIcon = svg("<circle cx='8' cy='5.4' r='2.9'/><path d='M2.6 14c.5-3 2.6-4.6 5.4-4.6s4.9 1.6 5.4 4.6'/>")
+
+// accountFace is the account's round picture, size across: its first letter,
+// or a figure signed out.
+func accountFace(t *ui.Theme, k palette, email string, size float32) {
+	face := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(size/2), s.Align(s.Center), s.Justify(s.Center))
+	face.Children(func() {
+		if email == "" {
+			ui.Icon(personIcon).Style(s.Width(size*0.7), s.Height(size*0.7), s.TextColor(t.TextMuted))
+			return
+		}
+		face.Style(s.Background(k.accent))
+		ui.Text(strings.ToUpper(string([]rune(email)[:1]))).Style(s.FontSize(size*0.5), s.FontWeight(600), s.TextColor(s.Hex("#ffffff")))
+	})
+}
+
+// accountButton, at the right of the tabs, is the Google account the setup
+// syncs through: a click shows it, or signs in. A red dot says it has trouble.
+func (a *application) accountButton(t *ui.Theme, k palette) {
+	status := modelValue(a, a.googleStatusNow)
+	open := a.popup(&a.accountMenu)
+	b := ui.ButtonBase().Key("account").Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(16), s.Margin(0, 10, 4+(tabHeight-4-32)/2, 0), s.Cursor(s.CursorPointer), popupButtonStyle(k, open.Get)).
+		Label(lang.T("谷歌账号")).Tooltip(func() string { return cmp.Or(status.Get().email, lang.T("谷歌账号")) })
+	b.Children(func() {
+		ui.DynamicOn(status.Get, func(st googleStatus) {
+			accountFace(t, k, st.email, 24)
+			if st.trouble != "" {
+				ui.Box().Style(s.Position(s.Absolute), s.Right(3), s.Top(3), s.Width(8), s.Height(8), s.Radius(4), s.Background(k.down))
 			}
 		})
+	})
+	b.OnClick(func() { a.setPopup(&a.accountMenu, !a.accountMenu) })
+	ui.Popover(b, open, func(ui.Element) {
+		ui.Column().Style(s.Width(320), s.Padding(16)).Children(func() {
+			ui.DynamicOn(status.Get, func(st googleStatus) {
+				if st.email == "" {
+					ui.Text(lang.T("谷歌账号")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.Padding(0, 0, 6, 0))
+				}
+				a.googlePanel(t, k, st, func() {
+					ui.Button(lang.T("同步设置…")).OnClick(func() {
+						a.setPopup(&a.accountMenu, false)
+						a.openSettingsPage("同步")
+					})
+				})
+			})
+		})
+	})
+}
+
+// googlePanel signs in to Google and out: under accountButton, and in the
+// settings of a phone, which has no tabs. more are its other buttons once
+// signed in.
+func (a *application) googlePanel(t *ui.Theme, k palette, st googleStatus, more func()) {
+	if st.email != "" {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+			accountFace(t, k, st.email, 36)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				ui.Text(st.email).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.SingleLine(true))
+				if st.trouble == "" && !st.at.IsZero() {
+					ui.Text(lang.T("上次同步")+" "+st.at.Local().Format("2006-01-02 15:04:05")).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(t.TextMuted), s.SingleLine(true))
+				}
+			})
+		})
+	} else {
+		sectionNote(t, "用谷歌账号登录后，你的设备会自动保持一致。数据存在你自己的谷歌云端硬盘里，一个 OpenBar 专用的隐藏文件夹。我们看不到它，OpenBar 也看不到你的其他文件。")
 	}
-	if sy.googleErr != "" {
-		ui.Text(sy.googleErr).Style(s.FontSize(12), s.TextColor(k.down), s.Padding(6, 0, 0, 0))
+	if st.trouble != "" {
+		ui.Text(st.trouble).Style(s.FontSize(12), s.TextColor(k.down), s.Padding(6, 0, 0, 0))
 	}
+	buttonsRight(func() {
+		switch {
+		case st.login:
+			ui.Text(lang.T("请在浏览器里完成登录…")).Style(s.FontSize(12.5), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0))
+			ui.Button(lang.T("取消")).Label(lang.T("取消谷歌登录")).OnClick(a.cancelGoogle)
+		case st.email != "":
+			more()
+			ui.Button(lang.T("退出登录")).OnClick(a.stopSync)
+		default:
+			if st.chosen {
+				ui.Button(lang.T("停止同步")).OnClick(a.stopSync)
+			}
+			ui.PrimaryButton(lang.T("用谷歌账号登录")).Key("google-sign-in").OnClick(a.googleSignIn)
+		}
+	})
 }

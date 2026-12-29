@@ -662,7 +662,7 @@ func (a *application) syncSecretsSection(t *ui.Theme, k palette) {
 	section(t, "账号和密钥")
 	if lock == syncUnlocked && !sy.keyForm {
 		sectionNote(t, "交易所账户和密钥、数据源账号、邮箱、代理、Webhook 和下单设置都在同步，内容用同步密码加密。")
-		ui.Row().Style(mygostyle.Gap(8)).Children(func() {
+		buttonsRight(func() {
 			ui.Button(lang.T("更改同步密码")).OnClick(func() {
 				sy.keyForm = true
 				a.publishUI()
@@ -685,7 +685,19 @@ func (a *application) syncSecretsSection(t *ui.Theme, k palette) {
 		if setting {
 			field("再输一次", "sync-password-again", again)
 		}
-		ui.Row().Style(mygostyle.Gap(8), mygostyle.Padding(6, 0, 0, 0)).Children(func() {
+		buttonsRight(func() {
+			if lock == syncLocked && !sy.keyForm {
+				ui.Button(lang.T("忘了密码，重设")).OnClick(func() {
+					sy.keyForm, sy.keyErr = true, ""
+					a.publishUI()
+				})
+			}
+			if sy.keyForm {
+				ui.Button(lang.T("取消")).Label(lang.T("不改同步密码")).OnClick(func() {
+					sy.keyForm, sy.keyErr = false, ""
+					a.publishUI()
+				})
+			}
 			label := "开始同步账号和密钥"
 			if !setting {
 				label = "解锁"
@@ -701,18 +713,6 @@ func (a *application) syncSecretsSection(t *ui.Theme, k palette) {
 				}
 				a.publishUI()
 			})
-			if lock == syncLocked && !sy.keyForm {
-				ui.Button(lang.T("忘了密码，重设")).OnClick(func() {
-					sy.keyForm, sy.keyErr = true, ""
-					a.publishUI()
-				})
-			}
-			if sy.keyForm {
-				ui.Button(lang.T("取消")).Label(lang.T("不改同步密码")).OnClick(func() {
-					sy.keyForm, sy.keyErr = false, ""
-					a.publishUI()
-				})
-			}
 		})
 	}
 	for _, m := range []struct {

@@ -315,6 +315,12 @@ func sectionNote(t *ui.Theme, title string) {
 	ui.Text(lang.T(title)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(0, 0, 8, 0))
 }
 
+// buttonsRight is a row of buttons at the dialog's right edge, as its own 取消
+// and 确认 are: the main one last.
+func buttonsRight(buttons func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Padding(6, 0, 0, 0), s.Align(s.Center), s.Justify(s.End)).Children(buttons)
+}
+
 // checkW is how far a dependent check box sits under the one that controls it.
 const checkW = 24
 
@@ -790,7 +796,7 @@ func (a *application) syncPage(t *ui.Theme, k palette) {
 func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 	section(t, "配置文件")
 	sectionNote(t, "自选、版面、指标模板、画线、警报、笔记和自己的指标脚本存成一个文件，在另一台电脑上导入。账号、密钥、代理、Webhook 地址和本地接口留在这台电脑上。")
-	ui.Row().Style(s.Gap(8)).Children(func() {
+	buttonsRight(func() {
 		ui.Button(lang.T("导出配置…")).OnClick(func() {
 			a.exportBundle()
 			a.publishUI()
@@ -801,8 +807,9 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 		})
 	})
 
-	if a.syncer.hasGoogle || a.set.SyncTo == googleTarget {
-		a.googleSection(t, k)
+	if a.phone && a.hasGoogleAccount() {
+		section(t, "谷歌账号")
+		a.googlePanel(t, k, a.googleStatusNow(), func() {})
 	}
 	if !a.mobile && a.set.SyncTo == "" { // a phone has no folder a cloud drive syncs
 		section(t, "同步文件夹")
@@ -831,12 +838,13 @@ func (a *application) syncFolderControls(t *ui.Theme, k palette) {
 			}
 		})
 	}
-	if a.syncTarget() != "" && a.syncer.err == "" && !a.set.SyncAt.IsZero() {
+	folder := a.set.SyncTo != googleTarget // the account's panel says how it goes there
+	if folder && a.syncTarget() != "" && a.syncer.err == "" && !a.set.SyncAt.IsZero() {
 		row("上次同步", func() {
 			ui.Text(a.set.SyncAt.Local().Format("2006-01-02 15:04:05")).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(t.TextMuted))
 		})
 	}
-	if a.syncer.err != "" {
+	if folder && a.syncer.err != "" {
 		ui.Text(a.syncer.err).Style(s.FontSize(12), s.TextColor(k.down), s.Padding(0, 0, 8, 0))
 	}
 	if a.syncTarget() != "" && !a.syncer.signedOut {

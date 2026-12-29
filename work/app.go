@@ -220,6 +220,7 @@ type application struct {
 	lineMenu, projMenu            bool
 	brushMenu, fibMenu, shapeMenu bool // and those under 画笔, 斐波那契回撤 and 矩形
 	magnetMenu                    bool // the magnet's: weak, strong, to indicators
+	accountMenu                   bool // the Google account's panel
 	// The object tree: open.
 	treeOpen bool
 

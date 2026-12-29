@@ -2109,6 +2109,7 @@ var en = map[string]string{
 	"取消谷歌登录":      "Cancel the Google sign-in",
 	"已登录":         "Signed in",
 	"退出登录":        "Sign out",
+	"同步设置…":       "Sync settings…",
 	"用谷歌账号登录":     "Sign in with Google",
 	"谷歌登录已失效，请重新登录":          "The Google sign-in is no longer valid. Sign in again",
 	"登录超时，请重试":               "The sign-in timed out. Try again",

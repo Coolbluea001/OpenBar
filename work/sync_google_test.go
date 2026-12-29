@@ -20,6 +20,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // fakeGoogle is Google's sign-in and one account's hidden Drive folder, as
@@ -185,6 +187,57 @@ func (g *fakeGoogle) machine() *application {
 	return a
 }
 
+// accountOf opens the account's panel, from the right end of the tabs.
+func accountOf(t *testing.T, a *application) *ui.Tester {
+	t.Helper()
+	tt := newTester(a, true)
+	click(t, tt, "谷歌账号")
+	return tt
+}
+
+// The account is at the window's top right: signed in, its panel leads to the
+// sync settings, which no longer hold it, and signs out.
+func TestGoogleAccountButton(t *testing.T) {
+	noSyncDelay(t)
+	a := newFakeGoogle(t).machine()
+	tt := accountOf(t, a)
+	click(t, tt, "用谷歌账号登录")
+	if face, add := findBounds(t, tt, "谷歌账号"), findBounds(t, tt, "新建标签"); face.X < a.winW*0.8 || face.Y > tabBarHeight || face.X < add.X {
+		t.Errorf("the button is at %+v in a window %v wide", face, a.winW)
+	}
+	click(t, tt, "同步设置…")
+	if !a.dialog || a.accountMenu || !tt.HasText("配置文件") || tt.HasText("me@example.com") {
+		t.Fatalf("the sync settings: %v", tt.Texts())
+	}
+	shot(t, tt, "google-settings")
+	right := func(label string) float32 { r := findBounds(t, tt, label); return r.X + r.W }
+	if in, start, ok := right("导入配置…"), right("开始同步账号和密钥"), right("确认"); in != start || ok-start > 20 {
+		t.Errorf("the buttons end at %v and %v, the dialog's at %v", in, start, ok)
+	}
+	click(t, tt, "取消")
+	click(t, tt, "谷歌账号")
+	click(t, tt, "退出登录")
+	if a.set.SyncTo != "" || !tt.HasText("用谷歌账号登录") {
+		t.Errorf("signed out: to %q, %v", a.set.SyncTo, tt.Texts())
+	}
+}
+
+// A phone has no tabs: the account is in its sync settings.
+func TestGoogleOnPhone(t *testing.T) {
+	noSyncDelay(t)
+	a, tt := phoneApp(393, 759)
+	g := newFakeGoogle(t).machine()
+	a.syncer, a.openBrowser, a.file, a.spawn = g.syncer, g.openBrowser, g.file, g.spawn
+	a.openSettingsPage("同步")
+	tt.Frame()
+	shot(t, tt, "google-phone-out")
+	click(t, tt, "用谷歌账号登录")
+	if !tt.HasText("me@example.com") || tt.HasText("同步设置…") {
+		t.Fatalf("signed in: %v", tt.Texts())
+	}
+	shot(t, tt, "google-phone-in")
+}
+
 // Two machines signed in to one Google account share their setup, the
 // accounts with a sync password, and nobody's token or key is in the file.
 func TestGoogleSync(t *testing.T) {
@@ -193,19 +246,18 @@ func TestGoogleSync(t *testing.T) {
 	a := g.machine()
 	a.set.Watch = []string{"AAA"}
 	a.set.Oanda = oandaSettings{Token: "PLAIN-OANDA", Account: "001-001-1234567-001"}
-	ta := syncPageOf(t, a)
+	ta := accountOf(t, a)
 	shot(t, ta, "google-out")
 	click(t, ta, "用谷歌账号登录")
 	if a.set.SyncTo != googleTarget || !ta.HasText("me@example.com") || len(g.files) != 1 || a.syncer.err+a.syncer.googleErr != "" {
 		t.Fatalf("signed in: to %q, %d files, %q %q", a.set.SyncTo, len(g.files), a.syncer.err, a.syncer.googleErr)
 	}
 	shot(t, ta, "google-in")
-	click(t, ta, "取消")
 	a.setSyncPassword(testSyncPassword, false)
 
 	b := g.machine()
 	b.set.Watch = []string{"BBB"}
-	click(t, syncPageOf(t, b), "用谷歌账号登录")
+	click(t, accountOf(t, b), "用谷歌账号登录")
 	b.setSyncPassword(testSyncPassword, true)
 	a.pullSync()
 	for _, m := range []*application{a, b} {
@@ -292,7 +344,8 @@ func TestGoogleTrouble(t *testing.T) {
 	g.refresh, g.access = "", "none"
 	a.set.Watch = []string{"AAA", "BBB", "CCC"}
 	a.save()
-	tt := syncPageOf(t, a)
+	tt := accountOf(t, a)
+	shot(t, tt, "google-trouble")
 	if !a.syncer.signedOut || !tt.HasText("谷歌登录已失效，请重新登录") || len(a.set.Watch) != 3 {
 		t.Fatalf("taken back: %q, %v", a.syncer.err, a.set.Watch)
 	}
