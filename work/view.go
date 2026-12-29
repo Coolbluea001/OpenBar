@@ -767,18 +767,14 @@ func (a *application) cellBox(t *ui.Theme, k palette, i int, box ui.Element) {
 						a.compareAutoPct = false
 					}
 				}
-				if h := a.home(); h != a.homeShown { // more or less room on the right: resting there, follow it
-					if a.view.offset == a.homeShown {
-						a.view.offset = h
-					}
-					a.homeShown = h
-				}
+				a.followHome()
 				if cl.legendRevision != nil && (now.Logo != old.Logo || now.Title != old.Title || now.Values != old.Values || now.VolumeValue != old.VolumeValue || now.Change != old.Change || now.IndTitles != old.IndTitles || now.IndInputs != old.IndInputs || now.IndLegendValues != old.IndLegendValues) {
 					cl.legendRevision.Set(cl.legendRevision.Peek() + 1)
 				}
 				cl.repaintData()
 			})
 		})
+		a.followHome() // changed while the chart's tab was not shown
 		a.seekPending()
 
 		box.Style(mygostyle.Overflow(mygostyle.Clip)).Children(func() {

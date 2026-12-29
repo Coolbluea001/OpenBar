@@ -339,34 +339,38 @@ func TestRightMarginStaysForTheNextMarket(t *testing.T) {
 	}
 }
 
-// The room right of the newest bar is kept with the zoom, so closing and
-// reopening restores it; a view of the past and 分时 open at the settings'
-// margin, and a chart never dragged there does too.
+// Closing and starting the app again leaves the room dragged open right of the
+// newest bar on every chart: of the tab shown, of one behind and of another
+// window, 0 too. One never dragged follows the settings, changed meanwhile, and
+// a view of the past goes to the newest bar.
 func TestRightMarginKeptAcrossRestart(t *testing.T) {
 	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	untouched := a.home()
 	a.view.offset = 20
-	saved := a.cell.saved()
-	if saved.Offset == nil || *saved.Offset != 20 {
-		t.Fatalf("saved offset %v, want 20", saved.Offset)
+	a.openChartInWindow(a.cell)
+	for i, offset := range []float32{0, untouched, -50} {
+		a.addTab(tabSettings{Charts: []chartSettings{{Symbol: a.set.Watch[i+1], Interval: "1h"}}})
+		a.view.offset = offset
+		a.save()
 	}
-	if c := newCell(saved, a.set.Chart); c.view.offset != 20 {
-		t.Fatalf("reopened at offset %v, want 20", c.view.offset)
+	a.showTab(0)
+	a.shutdown()
+
+	set := loadSettings(a.file)
+	set.Chart.RightBars = 12
+	b := newApplication(set, "", market.Binance{HTTP: offlineHTTP}, func(f func()) { f() })
+	b.spawn = func(func()) {}
+	b.start()
+	defer b.shutdown()
+	if got := b.windows[1].cells[0].view.offset; got != 20 {
+		t.Errorf("the other window starts at offset %v, want 20", got)
 	}
-	// 0 is the newest bar at the right edge, not the settings' margin.
-	a.view.offset = 0
-	if c := newCell(a.cell.saved(), a.set.Chart); c.view.offset != 0 {
-		t.Fatalf("reopened at offset %v, want 0", c.view.offset)
-	}
-	a.view.offset = -50
-	if saved := a.cell.saved(); saved.Offset != nil {
-		t.Fatalf("a view of the past saved offset %v", *saved.Offset)
-	}
-	if c := newCell(a.cell.saved(), a.set.Chart); c.view.offset != float32(a.set.Chart.RightBars) {
-		t.Fatalf("reopened at offset %v, want the margin %v", c.view.offset, a.set.Chart.RightBars)
-	}
-	a.interval, a.view.offset = intradayKey, 700
-	if saved := a.cell.saved(); saved.Offset != nil {
-		t.Fatalf("分时 saved offset %v", *saved.Offset)
+	for i, want := range []float32{20, 0, 12, 12} {
+		b.showTab(i)
+		if b.view.offset != want {
+			t.Errorf("tab %d starts at offset %v, want %v", i, b.view.offset, want)
+		}
 	}
 }
 
@@ -982,8 +986,8 @@ func TestSettingsRowsFit(t *testing.T) {
 	}
 }
 
-// A chart's zoom is in the settings file once the app closes, and is there
-// again when it opens.
+// A chart's zoom, and the room it left on the right, are in the settings file
+// once the app closes, and are there again when it opens.
 func TestZoomIsKeptForTheNextStart(t *testing.T) {
 	a := testApp()
 	a.file = filepath.Join(t.TempDir(), "settings.json")
@@ -993,14 +997,14 @@ func TestZoomIsKeptForTheNextStart(t *testing.T) {
 	tt.Wheel(testPoint(x, y), 0, 120, false, 0)
 	tt.Advance(time.Second)
 	tt.Frame()
-	zoomed := a.view.spacing
-	if zoomed == defaultView().spacing {
+	zoomed := a.view
+	if zoomed.spacing == defaultView().spacing {
 		t.Fatal("the wheel did not zoom")
 	}
 	a.shutdown()
 
 	next := testAppFrom(loadSettings(a.file))
-	if got := next.view; got.spacing != zoomed || got.offset != next.home() {
-		t.Fatalf("opened at %+v, want the zoom %v at the newest bar", got, zoomed)
+	if next.view != zoomed {
+		t.Fatalf("opened at %+v, want %+v", next.view, zoomed)
 	}
 }

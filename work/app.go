@@ -819,8 +819,11 @@ func (a *application) open(sym, iv string) {
 	if sym != a.symbol { // undo stays with the market it was done on
 		a.undo, a.redo, a.lastEdit = nil, nil, ""
 	}
+	a.followHome()
 	offset := a.home()
-	if sym != a.symbol { // the room on the right stays for the next market
+	// The room on the right stays for the next market, and for a chart with no
+	// bars yet, as one the settings file brought back.
+	if sym != a.symbol || len(a.bars) == 0 {
 		offset = a.margin()
 	}
 	var replay replayState // a replay is of the market it cut, kept to another bar size of it
@@ -2400,6 +2403,16 @@ func (a *application) priceDecimals(sym string, sample float64) int {
 // home is where the newest bar rests: as many bars from the right edge as
 // the settings leave room for.
 func (a *application) home() float32 { return float32(a.set.Chart.RightBars) }
+
+// followHome moves a chart resting at the settings' margin along as it changes:
+// homeShown is that margin as the chart last had it.
+func (a *application) followHome() {
+	h := a.home()
+	if a.view.offset == a.homeShown {
+		a.view.offset = h
+	}
+	a.homeShown = h
+}
 
 // margin is the room now right of the newest bar, in bars: home's when the
 // view is back in the past, or on 分时, whose room is what its session has

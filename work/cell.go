@@ -183,11 +183,11 @@ func (c *cell) saved() chartSettings {
 	if spacing == defaultView().spacing {
 		spacing = 0
 	}
-	// The room right of the newest bar is kept with the zoom, so closing and
-	// reopening restores it; a view of the past, and 分时, whose room is what
-	// its session has left to trade, open at the settings' margin instead.
+	// The room dragged open right of the newest bar is kept with the zoom. A
+	// chart resting at the settings' margin goes on following it; a view of the
+	// past, and 分时, whose room is what its session has left to trade, open there.
 	var offset *float32
-	if c.interval != intradayKey && c.view.offset >= 0 {
+	if c.interval != intradayKey && c.view.offset >= 0 && c.view.offset != c.homeShown {
 		o := c.view.offset
 		offset = &o
 	}
