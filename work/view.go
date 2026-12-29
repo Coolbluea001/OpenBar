@@ -719,7 +719,17 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, mygostyle.Col
 func (a *application) chartArea(t *ui.Theme, k palette) {
 	w := a.chartWindow
 	// Time runs left to right in every language, the prices on its right.
-	area := ui.Box().Key("chart-area").Direction(ui.LeftToRight).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0))
+	area := ui.Box().Key("chart-area").Direction(ui.LeftToRight).Style(mygostyle.Grow(1), mygostyle.MinHeight(0))
+	if a.phone {
+		c, side := ui.Current(), modelValue(a, func() islandSide { return a.island })
+		area.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			side.Get()
+			a.edges = a.chartEdges(c)
+			return mygostyle.Margin(0, -a.edges.right, 0, -a.edges.left)
+		}))
+	} else {
+		area.Style(mygostyle.Width(mygostyle.Fill))
+	}
 	ui.Watch(area.Size().Get, func(_, _ ui.Size) { w.area = area.Bounds() })
 	// The pointer is over the charts only with nothing on top of them: a
 	// dialog's backdrop takes the hover, though the pointer is inside them.
@@ -1112,7 +1122,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		})
 	})
 	ui.Show(modelValue(a, func() bool { return cl.older }), func() {
-		ui.Text(lang.T("正在加载更早的 K 线…")).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(14), mygostyle.Bottom(timeH+10), mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted)).PassThrough(true)
+		ui.Text(lang.T("正在加载更早的 K 线…")).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(14+a.edges.left), mygostyle.Bottom(timeH+10), mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted)).PassThrough(true)
 	})
 }
 

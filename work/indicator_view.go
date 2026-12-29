@@ -53,7 +53,7 @@ func (a *application) legendReadout(read func(int) []ui.Span) ui.Element {
 	}, nil)
 	wrap := float32(0) // one line, but a phone's or tablet's chart may be narrower than the values
 	if a.mobile {
-		wrap = max(cl.chartEl.Size().Peek().Width-axisW-18, 0)
+		wrap = max(cl.chartEl.Size().Peek().Width-a.edges.left-axisW-18, 0)
 	}
 	size := ui.Current().ShapeRichText(spans.Peek(), mygostyle.Attr{}, wrap)
 	line := ui.Box().Style(mygostyle.Width(float32(math.Ceil(float64(size.Width)))+1), mygostyle.Height(max(size.Height, 16))).PassThrough(true)
@@ -144,7 +144,7 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 	picking := modelValue(a, func() bool { return cl.replay.picking })
 	if mainH > 0 {
 		title, values := a.legendSpans(k, i)
-		legend := a.fitLegend(ui.Column().Key("legend").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(8), mygostyle.Left(10), mygostyle.Gap(2)).PassThrough(true))
+		legend := a.fitLegend(ui.Column().Key("legend").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(8), mygostyle.Left(10+a.edges.left), mygostyle.Gap(2)).PassThrough(true))
 		legend.IgnoreInput(picking)
 		ui.Watch(legend.Size().Get, func(_, _ ui.Size) {
 			b := legend.Bounds()
@@ -200,7 +200,7 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 	for _, pn := range panes {
 		ind := &a.indicators[pn.idx]
 		kind, _ := kindOf(ind.Kind)
-		paneLegend := a.fitLegend(ui.Column().Key(fmt.Sprintf("legend-%d", ind.ID)).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(pn.y+4), mygostyle.Left(10)).PassThrough(true))
+		paneLegend := a.fitLegend(ui.Column().Key(fmt.Sprintf("legend-%d", ind.ID)).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(pn.y+4), mygostyle.Left(10+a.edges.left)).PassThrough(true))
 		paneLegend.IgnoreInput(picking)
 		paneLegend.Children(func() {
 			a.legendRow(t, k, ind, kind, i, len(panes) > 1, dragging)
@@ -360,7 +360,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 					if !hovered.Get() {
 						return mygostyle.Attr{}
 					}
-					return mygostyle.MaxWidth(max(owner.chartEl.Size().Get().Width-26-38*buttons, 60))
+					return mygostyle.MaxWidth(max(owner.chartEl.Size().Get().Width-a.edges.left-26-38*buttons, 60))
 				}))
 			}
 		}

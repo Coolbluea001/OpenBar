@@ -34,6 +34,44 @@ func (a *application) phoneOneChart() {
 	}
 }
 
+// islandSide is where an iPhone on its side has its island or notch, unknown
+// (0) elsewhere. The safe area does not tell: it is as wide on both sides.
+type islandSide int
+
+const (
+	islandLeft islandSide = iota + 1
+	islandRight
+)
+
+// phoneEdges are how far the chart goes on under the safe area at its sides.
+type phoneEdges struct{ left, right float32 }
+
+// chartEdges has the chart of a phone on its side reach the screen's edges:
+// the bars go on under the island, but the price axis stays clear of it, and so
+// where its side is not known. What reads or is tapped at the left stays inside.
+// It is read as a signal is.
+func (a *application) chartEdges(c *ui.Context) phoneEdges {
+	size, in := c.Size().Get(), c.SafeArea().Get()
+	if !a.phone || size.Width < phoneSide {
+		return phoneEdges{}
+	}
+	e := phoneEdges{left: in.Left}
+	if a.island == islandLeft {
+		e.right = in.Right
+	}
+	return e
+}
+
+// phoneBar is a bar across a phone h high, its line from edge to edge and what
+// is in it inside the safe area.
+func phoneBar(h float32, line mygostyle.Attr) ui.Element {
+	safe := ui.Current().SafeArea()
+	return ui.Box().Style(mygostyle.Height(h), mygostyle.NoShrink(true), line, mygostyle.Dynamic(func() mygostyle.Attr {
+		in := safe.Get()
+		return mygostyle.Of(mygostyle.Margin(0, -in.Right, 0, -in.Left), mygostyle.Padding(0, in.Right, 0, in.Left))
+	}))
+}
+
 func (a *application) phoneShell(sk skin, chart func()) {
 	type screen struct{ watch, wide, draw bool }
 	shown := modelValue(a, func() screen { return screen{a.phoneWatch, a.winW >= phoneSide, a.phoneDraw} })
@@ -67,48 +105,50 @@ func (a *application) phoneHeader(t *ui.Theme, k palette, wide bool) {
 		last, _, chg, ok, moved := a.lastPrice()
 		return head{a.symbol, last, chg, ok, moved}
 	})
-	ui.Row().Key("phone-head").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(phoneHeadH), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 8).Logical()), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
-		b := ui.ButtonBase().Key("phone-symbol").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(phoneHeadH-6), mygostyle.Padding(0, 4), mygostyle.Radius(6)).Label(lang.T("切换品种"))
-		b.OnClick(func() { a.openSymSearch("") })
-		b.Children(func() {
-			ui.DynamicOn(state.Get, func(h head) {
-				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
-					a.symIcon(h.symbol, 28)
-					ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(1)).Children(func() {
-						base, _ := a.names(h.symbol)
-						ui.Row().Style(mygostyle.Gap(4), mygostyle.Align(mygostyle.Center)).Children(func() {
-							ui.RichText(func() {
-								ui.Text(base).Style(mygostyle.FontSize(16), mygostyle.FontWeight(700))
-								ui.Text(a.after(h.symbol)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
-							}).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
-							ui.Icon(chevronIcon).Style(mygostyle.Width(9), mygostyle.Height(9), mygostyle.NoShrink(true), mygostyle.TextColor(t.TextMuted), mygostyle.Rotate(90))
+	phoneBar(phoneHeadH, mygostyle.Of(mygostyle.BorderColor(k.line), mygostyle.BorderWidth(0, 0, 1, 0))).Children(func() {
+		ui.Row().Key("phone-head").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 8).Logical()), mygostyle.Align(mygostyle.Center)).Children(func() {
+			b := ui.ButtonBase().Key("phone-symbol").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(phoneHeadH-6), mygostyle.Padding(0, 4), mygostyle.Radius(6)).Label(lang.T("切换品种"))
+			b.OnClick(func() { a.openSymSearch("") })
+			b.Children(func() {
+				ui.DynamicOn(state.Get, func(h head) {
+					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
+						a.symIcon(h.symbol, 28)
+						ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(1)).Children(func() {
+							base, _ := a.names(h.symbol)
+							ui.Row().Style(mygostyle.Gap(4), mygostyle.Align(mygostyle.Center)).Children(func() {
+								ui.RichText(func() {
+									ui.Text(base).Style(mygostyle.FontSize(16), mygostyle.FontWeight(700))
+									ui.Text(a.after(h.symbol)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
+								}).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
+								ui.Icon(chevronIcon).Style(mygostyle.Width(9), mygostyle.Height(9), mygostyle.NoShrink(true), mygostyle.TextColor(t.TextMuted), mygostyle.Rotate(90))
+							})
+							if !h.ok {
+								return
+							}
+							ink := t.TextMuted
+							text := a.commaPrice(h.symbol, h.last)
+							if h.moved {
+								ink = k.move(h.chg)
+								text += "  " + pctText(h.chg*100, 2)
+							}
+							ui.Text(text).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(ink), mygostyle.SingleLine(true))
 						})
-						if !h.ok {
-							return
-						}
-						ink := t.TextMuted
-						text := a.commaPrice(h.symbol, h.last)
-						if h.moved {
-							ink = k.move(h.chg)
-							text += "  " + pctText(h.chg*100, 2)
-						}
-						ui.Text(text).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(ink), mygostyle.SingleLine(true))
 					})
 				})
 			})
-		})
-		if wide {
-			a.intervalBar(t, k)
-		}
-		ui.DynamicOn(modelValue(a, func() string { return a.set.Chart.Type }).Get, func(string) { a.chartTypeButton(t, k) })
-		a.indicatorsButton(t, k)
-		more := ui.ButtonBase().Key("phone-more").Style(mygostyle.Width(36), mygostyle.Height(36), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6)).Label(lang.T("更多功能"))
-		more.Children(func() {
-			ui.Icon(phoneMoreIcon).Style(mygostyle.Width(20), mygostyle.Height(20), mygostyle.TextColor(t.Text))
-		})
-		more.PopoverMenuButton(a.menu(a.phoneMoreMenu))
-		ui.Show(modelValue(a, a.hasGoogleAccount).Get, func() {
-			a.accountButton(t, k)
+			if wide {
+				a.intervalBar(t, k)
+			}
+			ui.DynamicOn(modelValue(a, func() string { return a.set.Chart.Type }).Get, func(string) { a.chartTypeButton(t, k) })
+			a.indicatorsButton(t, k)
+			more := ui.ButtonBase().Key("phone-more").Style(mygostyle.Width(36), mygostyle.Height(36), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6)).Label(lang.T("更多功能"))
+			more.Children(func() {
+				ui.Icon(phoneMoreIcon).Style(mygostyle.Width(20), mygostyle.Height(20), mygostyle.TextColor(t.Text))
+			})
+			more.PopoverMenuButton(a.menu(a.phoneMoreMenu))
+			ui.Show(modelValue(a, a.hasGoogleAccount).Get, func() {
+				a.accountButton(t, k)
+			})
 		})
 	})
 }
@@ -184,24 +224,26 @@ func (a *application) phoneTabs(t *ui.Theme, k palette) {
 			high, line = phoneWideH, ui.Row
 			icon, size, gap = 18, 12, 6
 		}
-		ui.Row().Key("phone-tabs").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(high), mygostyle.NoShrink(true), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
-			tab := func(key, label string, svg *ui.SVG, chosen bool, click func()) {
-				ink := t.TextMuted
-				if chosen {
-					ink = k.accent
-				}
-				b := ui.ButtonBase().Key(key).Style(mygostyle.Grow(1), mygostyle.Height(mygostyle.Fill)).Label(lang.T(label)).AccessSelected(chosen)
-				b.OnClick(click)
-				b.Children(func() {
-					line().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Gap(gap), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
-						ui.Icon(svg).Style(mygostyle.Width(icon), mygostyle.Height(icon), mygostyle.TextColor(ink))
-						ui.Text(lang.T(label)).Style(mygostyle.FontSize(size), mygostyle.TextColor(ink), mygostyle.SingleLine(true))
+		phoneBar(high, mygostyle.Of(mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0))).Children(func() {
+			ui.Row().Key("phone-tabs").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
+				tab := func(key, label string, svg *ui.SVG, chosen bool, click func()) {
+					ink := t.TextMuted
+					if chosen {
+						ink = k.accent
+					}
+					b := ui.ButtonBase().Key(key).Style(mygostyle.Grow(1), mygostyle.Height(mygostyle.Fill)).Label(lang.T(label)).AccessSelected(chosen)
+					b.OnClick(click)
+					b.Children(func() {
+						line().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Gap(gap), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
+							ui.Icon(svg).Style(mygostyle.Width(icon), mygostyle.Height(icon), mygostyle.TextColor(ink))
+							ui.Text(lang.T(label)).Style(mygostyle.FontSize(size), mygostyle.TextColor(ink), mygostyle.SingleLine(true))
+						})
 					})
-				})
-			}
-			tab("tab-watch", "自选", starIcon, watch, func() { a.showPhoneWatch(true) })
-			tab("tab-chart", "图表", candleIcon, !watch, func() { a.showPhoneWatch(false) })
-			tab("tab-settings", "设置", gearIcon, false, a.openSettings)
+				}
+				tab("tab-watch", "自选", starIcon, watch, func() { a.showPhoneWatch(true) })
+				tab("tab-chart", "图表", candleIcon, !watch, func() { a.showPhoneWatch(false) })
+				tab("tab-settings", "设置", gearIcon, false, a.openSettings)
+			})
 		})
 	})
 }
