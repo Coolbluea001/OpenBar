@@ -290,6 +290,66 @@ func TestRightBarsFollowsTheNewestBar(t *testing.T) {
 	}
 }
 
+// The room dragged open right of the newest bar stays for the next market,
+// also when its cached bars are too old to join the ones that come; a view
+// of the past goes back to the newest bar.
+func TestRightMarginStaysForTheNextMarket(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	tt.Frame()
+	x, y := win(a, 500, 200)
+	tt.Press(testPoint(x, y), 0)
+	tt.MoveTo(testPoint(x-100, y))
+	tt.MoveTo(testPoint(x-200, y))
+	tt.Release(testPoint(x-200, y))
+	tt.Frame()
+	dragged := a.view.offset
+	if dragged <= a.home() {
+		t.Fatalf("dragged left, offset %v", dragged)
+	}
+	a.openSynced("ETHUSDT", "1h")
+	tt.Frame()
+	if a.view.offset != dragged {
+		t.Fatalf("offset %v on the next market, want %v", a.view.offset, dragged)
+	}
+	a.loading, a.bars = false, fakeBars(600, 3_600_000)
+	tt.Frame()
+	if a.view.offset != dragged {
+		t.Fatalf("offset %v with its bars, want %v", a.view.offset, dragged)
+	}
+	later := fakeBars(600, 3_600_000)
+	for i := range later {
+		later[i].T += 1000 * 3_600_000
+	}
+	a.receiveBars(a.share, later, true)
+	if a.bars[0] != later[0] || a.view.offset != dragged {
+		t.Fatalf("offset %v once the cached bars were replaced, want %v", a.view.offset, dragged)
+	}
+
+	a.view.offset = -50
+	a.openSynced("BTCUSDT", "1h")
+	if a.view.offset != a.home() {
+		t.Fatalf("offset %v after a view of the past, want %v", a.view.offset, a.home())
+	}
+
+	a.interval, a.view.offset = intradayKey, 700
+	a.openSynced("ETHUSDT", "1h")
+	if a.view.offset != a.home() {
+		t.Fatalf("offset %v after 分时, want %v", a.view.offset, a.home())
+	}
+}
+
+// A blank tab opens its first market at the settings' margin.
+func TestBlankTabOpensAtTheMargin(t *testing.T) {
+	a := testApp()
+	a.set.Chart.RightBars = 20
+	a.tabAddBlank()
+	a.choose("ETHUSDT")
+	if a.symbol != "ETHUSDT" || a.view.offset != 20 {
+		t.Fatalf("on %s at %v, want 20", a.symbol, a.view.offset)
+	}
+}
+
 // growth is n daily bars rising a hundredfold, for the log scale's pictures.
 func growth(n int) []market.Bar {
 	bars := fakeBars(n, 86_400_000)
@@ -888,5 +948,28 @@ func TestSettingsRowsFit(t *testing.T) {
 			a.closeSettings(false)
 			tt.Frame()
 		}
+	}
+}
+
+// A chart's zoom is in the settings file once the app closes, and is there
+// again when it opens.
+func TestZoomIsKeptForTheNextStart(t *testing.T) {
+	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	tt.Frame()
+	x, y := win(a, 500, 200)
+	tt.Wheel(testPoint(x, y), 0, 120, false, 0)
+	tt.Advance(time.Second)
+	tt.Frame()
+	zoomed := a.view.spacing
+	if zoomed == defaultView().spacing {
+		t.Fatal("the wheel did not zoom")
+	}
+	a.shutdown()
+
+	next := testAppFrom(loadSettings(a.file))
+	if got := next.view; got.spacing != zoomed || got.offset != next.home() {
+		t.Fatalf("opened at %+v, want the zoom %v at the newest bar", got, zoomed)
 	}
 }

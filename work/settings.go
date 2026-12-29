@@ -287,6 +287,9 @@ type chartSettings struct {
 	// which taking the last one off switches back.
 	IndCollapsed   bool `json:",omitempty"`
 	CompareAutoPct bool `json:",omitempty"`
+	// Spacing is the zoom, how many DIPs a bar takes; 0 for the default. It is
+	// this machine's own: see tabItem.
+	Spacing float32 `json:",omitempty"`
 }
 
 // tabSettings are a tab of the chart area: a layout with its charts, the
@@ -516,6 +519,9 @@ func (cs *chartSettings) fix() {
 	}
 	cs.Indicators = fixIndicators(cs.Indicators)
 	cs.Compares = fixCompares(cs.Compares, cs.Symbol)
+	if cs.Spacing != 0 {
+		cs.Spacing = min(max(cs.Spacing, minSpacing), fpMaxSpacing)
+	}
 }
 
 var settingsJSON = sync.Pool{New: func() any { return new(bytes.Buffer) }}

@@ -401,6 +401,137 @@ func TestSyncCharts(t *testing.T) {
 	}
 }
 
+// Each machine keeps its own zoom, its screen being its own size: zooming
+// writes nothing to the folder, and what comes from the other, a market,
+// indicators, a layout or a tab not shown, leaves it, for the next start too.
+func TestSyncLeavesTheZoom(t *testing.T) {
+	noSyncDelay(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, syncFile)
+	a, b := syncMachine(t, dir), syncMachine(t, dir)
+	a.addTab(tabSettings{Charts: []chartSettings{{Symbol: "SOLUSDT", Interval: "1h"}}})
+	b.pullSync()
+	a.showTab(0)
+	b.pullSync()
+	a.pullSync()
+
+	held := readText(t, file)
+	a.view.spacing = 20
+	a.save()
+	if readText(t, file) != held {
+		t.Error("zooming alone wrote the folder")
+	}
+	a.saveWorkspace("mine")
+	b.view.spacing, b.tabs[1].cells[0].view.spacing = 3, 5
+	b.indicators = fixIndicators([]indicator{{ID: 1, Kind: "ema"}})
+	b.save()
+	a.pullSync()
+	b.series[1] = &series{}
+	a.view.spacing = 21
+	a.save()
+	b.pullSync()
+	if now := readText(t, file); strings.Contains(now, "Spacing") {
+		t.Errorf("the folder has a zoom:\n%s", now)
+	}
+	if b.series[1] == nil {
+		t.Error("the other's zoom had the indicators computed again")
+	}
+	b.replay.active = true // charts that differ would wait for it
+	theirs, _, _ := parseSync([]byte(readText(t, file)))
+	if b.keepsCharts(tabsIn(theirs.Items), theirs.Items) {
+		t.Error("a zoom of its own has the charts wait")
+	}
+	b.replay.active = false
+
+	zooms := func(when string) {
+		t.Helper()
+		if a.cells[0].view.spacing != 21 || b.cells[0].view.spacing != 3 || b.tabs[1].cells[0].view.spacing != 5 {
+			t.Errorf("%s: zoomed to %v, the other to %v and %v behind", when, a.cells[0].view.spacing, b.cells[0].view.spacing, b.tabs[1].cells[0].view.spacing)
+		}
+	}
+	for _, step := range []struct {
+		what string
+		do   func()
+	}{
+		{"a market", func() { a.open("ETHUSDT", "4h") }},
+		{"indicators", func() { a.indicators = fixIndicators([]indicator{{ID: 2, Kind: "rsi"}}) }},
+		{"a tab not shown", func() { a.on(a.tabs[1].cells[0], func() { a.open("XRPUSDT", "1h") }); a.showTab(1); a.showTab(0) }},
+		{"a layout", func() { a.setLayout("2h") }},
+	} {
+		step.do()
+		a.save()
+		b.pullSync()
+		if x, y := lookOf(a), lookOf(b); x != y {
+			t.Fatalf("%s: %q, the other %q", step.what, x, y)
+		}
+		zooms(step.what)
+	}
+	b.shutdown()
+	next := testAppFrom(loadSettings(b.file))
+	if x, y := next.cells[0].view.spacing, next.tabs[1].cells[0].view.spacing; x != 3 || y != 5 {
+		t.Errorf("started again at %v, and %v behind", x, y)
+	}
+
+	c, d := syncMachine(t, ""), t.TempDir()
+	syncMachine(t, d)
+	c.view.spacing = 20
+	c.chooseSyncDir(d)
+	if c.syncer.asks {
+		t.Error("asked which setup to use for a zoom alone")
+	}
+}
+
+// A chart on 分时 that another machine puts on other bars goes back to the zoom
+// it had here, on the tab shown and on one that is not.
+func TestSyncFromIntradayLeavesTheZoom(t *testing.T) {
+	noSyncDelay(t)
+	dir := t.TempDir()
+	a, b := syncMachine(t, dir), syncMachine(t, dir)
+	a.addTab(tabSettings{Charts: []chartSettings{{Symbol: "SOLUSDT", Interval: "1h"}}})
+	b.pullSync()
+	both := func(iv string) {
+		for i := range a.tabs {
+			a.showTab(i)
+			a.open(a.symbol, iv)
+		}
+		b.pullSync()
+	}
+	b.tabs[0].cells[0].view.spacing, b.tabs[1].cells[0].view.spacing = 20, 5
+	both(intradayKey)
+	for _, tab := range b.tabs { // as each fits its session
+		if tab.cells[0].interval != intradayKey {
+			t.Fatalf("on %s", tab.cells[0].interval)
+		}
+		tab.cells[0].view.spacing = 0.5
+	}
+	both("1h")
+	for i, want := range []float32{20, 5} {
+		c := b.tabs[i].cells[0]
+		if c.interval != "1h" || c.view.spacing != want || b.current().Tabs[i].Charts[0].Spacing != want {
+			t.Errorf("tab %d on %s at %v, kept as %v, want %v", i, c.interval, c.view.spacing, b.current().Tabs[i].Charts[0].Spacing, want)
+		}
+	}
+}
+
+// A market changed on another machine keeps the room right of the newest bar
+// as one changed here does; a view of the past goes to the newest bar.
+func TestSyncKeepsTheRightMargin(t *testing.T) {
+	noSyncDelay(t)
+	dir := t.TempDir()
+	a, b := syncMachine(t, dir), syncMachine(t, dir)
+	for _, c := range []struct {
+		sym       string
+		was, want float32
+	}{{"ETHUSDT", 30, 30}, {"SOLUSDT", -50, b.home()}} {
+		b.view.offset = c.was
+		a.open(c.sym, "1h")
+		b.pullSync()
+		if b.symbol != c.sym || b.view.offset != c.want {
+			t.Errorf("from %v: %v on %s, want %v on %s", c.was, b.view.offset, b.symbol, c.want, c.sym)
+		}
+	}
+}
+
 // With the order bar open no other machine changes the market under it, nor
 // a chart in a replay or trading by itself; it catches up after.
 func TestSyncChartsWait(t *testing.T) {
